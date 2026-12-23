@@ -1,0 +1,14 @@
+{
+  "0": ["cpu=2","ram=6","disk=32"],
+  "1": ["app=7","segment=4","packet=3","frame=2"],
+  "2": ["known=3","unknown=234"],
+  "3": ["ip=192.0.2.44","prefix=24"],
+  "4": ["network=192.0.2.64","broadcast=192.0.2.127"],
+  "5": ["gateway=192.0.2.1","route=198.51.100.0/24"],
+  "6": ["protocol=TCP","port=22"],
+  "7": ["resolver=192.0.2.53","record=198.51.100.20"],
+  "8": ["app=HTTPS","firewall=tls"],
+  "9": ["cd reports","cat status.txt","cd .."],
+  "10": ["mkdir archive","cp reports/status.txt archive/copy.txt","mv archive/copy.txt archive/day.txt","rm draft.txt"],
+  "11": ["groups","ls -l","chgrp blue case.txt","chmod 640 case.txt","ls -l"]
+}

@@ -1,0 +1,11 @@
+node_modules/
+.env*
+*.db*
+*.sqlite*
+*.bak
+progress*.json
+.vercel/
+dist/
+private/
+*.log
+.DS_Store

@@ -1,0 +1,105 @@
+/* Progress, glossary and course maps. All selectors live under .record. */
+.record { min-width:0; overflow-wrap:anywhere; }
+.record .panel,.record .rec-heading,.record .rec-grid>*,.record .rec-split>* { min-width:0; }
+.record .rec-heading h1 { margin:0 0 8px; }
+.record .rec-heading p { margin:0; max-width:78ch; }
+.record h2 { display:flex; gap:10px; align-items:center; font-size:clamp(18px,2vw,21px); margin:0 0 17px; line-height:1.3; }
+.record h2 svg { color:var(--accent); flex-shrink:0; }
+.record p { line-height:1.6; margin:12px 0; }
+.record p:last-child { margin-bottom:0; }
+.record small,.record .rec-small { display:block; font-size:13px; line-height:1.54; color:var(--muted); }
+.record small { margin-top:4px; }
+.record .rec-split, .record .rec-list li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; }
+.record .rec-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.record .rec-top { align-items:start; }
+.record .rec-control { display:inline-flex; align-items:center; justify-content:center; color:var(--text); background:transparent; border-radius:10px; border:1px solid var(--line); padding:10px 15px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; min-height:42px; line-height:1.35; }
+.record .rec-control:hover,.record .rec-control[aria-pressed=true],.record [data-record=apply] { border-color:var(--accent); color:var(--accent); background:rgba(64,224,205,.08); }
+.record .rec-control:disabled { opacity:.55; cursor:default; }
+.record :is(button,summary,input,a):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.record .rec-options { display:flex; gap:8px; }
+.record .rec-options button { flex:1; font-size:16px; }
+.record .rec-month { margin:8px 0 12px; }
+.record .rec-month strong { font-size:15px; }
+.record .rec-month strong::first-letter { text-transform:uppercase; }
+.record .rec-month button { width:40px; min-height:38px; padding:0; }
+.record .rec-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); text-align:center; gap:4px; font-variant-numeric:tabular-nums; }
+.record .rec-calendar small { margin:0 0 5px; font-size:12px; }
+.record .rec-calendar time { font-size:14px; padding:7px 0; line-height:1.28; border:1px solid transparent; border-radius:7px; }
+.record .rec-calendar .learned { background:rgba(73,227,205,.16); color:var(--accent); font-weight:650; }
+.record .rec-calendar .now { border-color:var(--accent); }
+.record .rec-foot { flex-wrap:wrap; gap:5px; font-size:13px; margin-top:12px; color:var(--muted); }
+.record .rec-foot button { border:0; padding:4px 0; min-height:32px; font-size:13px; color:var(--accent); }
+.record .rec-dot { display:inline-block; width:8px; height:8px; background:var(--accent); border-radius:2px; margin-right:7px; }
+.record .rec-import { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:18px; padding:clamp(16px,4vw,28px); width:min(520px,calc(100% - 28px)); max-height:88vh; overflow:auto; margin:auto; }
+.record .rec-import::backdrop { background:rgba(2,8,18,.78); }
+.record .rec-preview { padding:16px; background:var(--bg); border-radius:12px; margin:18px 0; font-size:14px; }
+.record .rec-preview .rec-split { margin-top:8px; }
+.record #rec-message:not(:empty) { color:#ffcf95; margin-top:10px; line-height:1.55; }
+.record .rec-list { margin:8px 0 0; padding:0; list-style:none; }
+.record .rec-list li { padding:13px 0; border-top:1px solid var(--line); font-size:14px; line-height:1.4; }
+.record .rec-list li:first-child { border-top:0; }
+.record .rec-list time { font-size:13px; }
+.record .rec-list li svg { color:var(--muted); }
+.record .rec-link { color:var(--accent); text-decoration:underline; text-decoration-color:rgba(73,227,205,.35); text-underline-offset:3px; font-size:14px; line-height:1.5; }
+.record .rec-link:hover { text-decoration-color:currentColor; }
+.record .rec-link svg { vertical-align:-2px; }
+.record .rec-reference, .record .rec-stage { border-top:1px solid var(--line); padding:14px 0; }
+.record .rec-reference:last-child,.record .rec-stage:last-child { padding-bottom:0; }
+.record .rec-reference small { margin:0 0 6px; }
+.record .rec-stage h3 { margin:7px 0; font-size:17px; }
+.record .rec-stage p { margin:5px 0 0; }
+.record .rec-search { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); margin:22px 0 14px; border-radius:12px; padding:0 18px; color:var(--muted); }
+.record .rec-search:focus-within { border-color:var(--accent); }
+.record .rec-search input, .record .rec-search input:focus-visible { background:none; color:var(--text); font:inherit; font-size:16px; outline:0; border:0; min-width:0; width:100%; padding:14px 0; }
+.record .rec-search input::placeholder { color:var(--muted); }
+.record .rec-library { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); }
+.record summary { cursor:pointer; line-height:1.45; }
+.record summary::marker { color:var(--muted); }
+.record summary:hover,.record details[open]>summary::marker { color:var(--accent); }
+.record .rec-entry,.record .rec-week { border-top:1px solid var(--line); }
+.record .rec-entry summary { padding:15px 0; font-size:15px; }
+.record .rec-entry summary span { margin-left:5px; }
+.record .rec-entry[open] { padding-bottom:16px; }
+.record .rec-entry p { margin:0 0 10px; font-size:15px; }
+.record .rec-entry .rec-split { font-size:14px; padding:4px 0; }
+.record .rec-entry .rec-split b { color:var(--accent); }
+.record .rec-bottom { margin-top:18px; }
+.record .rec-week summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:14px; padding:16px 0; }
+.record .rec-week summary::-webkit-details-marker,.record .rec-skill summary::-webkit-details-marker { display:none; }
+.record .rec-week summary::after,.record .rec-skill summary::after { content:""; width:7px; height:7px; border-right:1.5px solid var(--muted); border-bottom:1.5px solid var(--muted); transform:rotate(45deg); margin:-2px 5px 0 1px; }
+.record details[open].rec-week summary::after,.record details[open].rec-skill summary::after { transform:rotate(225deg); margin-top:4px; }
+.record .rec-num { font-variant-numeric:tabular-nums; color:var(--muted); font-size:14px; }
+.record .rec-week summary>span:nth-child(3) { font-size:13px; }
+.record .rec-week-body { border-left:2px solid var(--line); margin:0 0 17px 8px; padding:0 0 0 24px; font-size:14px; }
+.record .rec-week-body .rec-split { display:grid; grid-template-columns:minmax(0,1fr) auto; padding:8px 0; gap:8px; }
+.record .rec-week-body .rec-split button { justify-self:start; text-align:left; white-space:normal; padding-left:0; }
+.record .rec-week-body .rec-split>svg { color:var(--muted); }
+.record .rec-path { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; align-items:start; }
+.record .rec-skill { position:relative; min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--bg); }
+.record .rec-skill:not(:last-child)::after { content:""; position:absolute; top:41px; left:100%; width:26px; height:1px; background:var(--line); }
+.record .rec-skill summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:center; font-size:14px; padding:13px; min-height:84px; }
+.record .rec-skill p,.record .rec-skill button { margin:0 13px 12px; font-size:14px; }
+.record .rec-node { display:grid; place-items:center; width:30px; height:30px; border:1px solid var(--line); color:var(--muted); border-radius:50%; font-size:13px; font-weight:600; }
+.record .rec-current { border-color:var(--accent); }
+.record .rec-done .rec-node,.record .rec-current .rec-node { background:rgba(73,227,205,.10); color:var(--accent); border-color:rgba(73,227,205,.45); }
+.record .rec-done small { color:var(--accent); }
+.record .rec-path .rec-done::after { background:var(--accent); }
+@media(max-width:1170px){
+  .record .rec-path { grid-template-columns:1fr; gap:16px; }
+  .record .rec-skill:not(:last-child)::after { left:28px; top:100%; height:18px; width:1px; }
+  .record .rec-skill summary { min-height:68px; }
+}
+@media(max-width:980px){
+  .record .rec-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:540px){
+  .record .rec-calendar { gap:2px; }
+  .record .rec-week summary { gap:9px; grid-template-columns:auto minmax(0,1fr) auto; }
+  .record .rec-week summary>span:nth-child(3) { grid-row:2; grid-column:2; }
+  .record .rec-week-body { margin-left:4px; padding-left:14px; }
+  .record .rec-options button { padding:10px 6px; }
+  .record .rec-list li { font-size:14px; }
+  .record .rec-month strong { font-size:14px; }
+  .record .rec-split button { white-space:normal; }
+  .record .rec-search { padding:0 12px; }
+}
