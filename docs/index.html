@@ -3,7 +3,7 @@
 <meta name="academy-server" content="0">
 <meta name="theme-color" content="#080f1c">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-nPieWn4+6OoXqLnstRIfgcO07yD9p8KIY/sQO3WHqag='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCFTbi2y3gmOTPvHW/s5W0t6HlaKC8amz824sw88cjA='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Cyber Academy 2027</title>
 <style>:root{--bg:#080f1c;--panel:#101c2e;--line:#26354a;--text:#edf4ff;--muted:#9baec5;--accent:#49e3cd;--rail:248px;color-scheme:dark;font:16px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text)}
 *{box-sizing:border-box}
@@ -1515,6 +1515,110 @@ function parseCopy(str){
 
 if(typeof module==='object'&&module&&module.exports)module.exports={blank,validate};
 ;
+// Both original snapshots must be retained before replacing either one.
+const AcademyMerge=(()=>{
+ 'use strict';
+ const copy=s=>parseCopy(JSON.stringify(validate(s)));
+ const prefix=(a,b)=>a.length<=b.length&&a.every((v,i)=>v===b[i]);
+ const examId=e=>e.t+'/'+e.a.join(',');
+ const errorId=e=>e.t+'/'+e.i+'/'+e.key;
+ // JSONB can reorder fields. Compare snapshots by value, independent of key order.
+ function same(a,b){
+  if(a===b)return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+ }
+ // Keep the larger multiplicity of identical events. A shared snapshot may
+ // already contain several attempts recorded in the same millisecond.
+ function history(a,b,id){
+  const available=new Map(),out=a.slice();
+  for(const item of a)available.set(id(item),(available.get(id(item))||0)+1);
+  for(const item of b){
+   const key=id(item),n=available.get(key)||0;
+   if(n)available.set(key,n-1);
+   else out.push(item);
+  }
+  return out.sort((x,y)=>x.t-y.t||id(x).localeCompare(id(y)));
+ }
+ function rank(u){
+  return [mastered(u),u.extra,u.quiz,u.task,u.lab,u.step,Boolean(u.input),Boolean(u.work),...u.attempts,u.hints,u.miss,u.part];
+ }
+ function preferRight(a,b){
+  const x=rank(a),y=rank(b);
+  const different=x.findIndex((v,i)=>v!==y[i]);
+  return different>=0&&x[different]<y[different];
+ }
+ function lastReview(s,i){
+  const u=s.units[i];
+  // Wrong exam answers make a review due immediately, without resetting its level.
+  if(s.errors.some(e=>e.i===i&&e.key==='exam'&&e.t===u.due))return u.due;
+  return u.due-intervals[u.level]*dayMs;
+ }
+ function merge(local,remote){
+  const a=copy(local),b=remote===null?blank():copy(remote),warnings=[];
+  if(same(a,b)||same(b,blank()))return {state:a,warnings};
+  if(same(a,blank()))return {state:b,warnings};
+  const state={...a,index:Math.max(a.index,b.index),free:{...a.free}};
+  function limit(rows,n,label){
+   if(rows.length>n)warnings.push(label+'. В профиле останутся последние '+n+' записей. Полная история доступна в исходных копиях.');
+   return rows.slice(-n);
+  }
+  function answers(x,y,label){
+   if(!prefix(x,y)&&!prefix(y,x))warnings.push(label+'. Ответы различаются. Выбрана '+(y.length>x.length?'серверная':'локальная')+' попытка целиком. Вторая останется в исходной копии.');
+   return y.length>x.length?y:x;
+  }
+  function liveDraft(s,other){
+   if(!s.draft.length)return [];
+   const known=new Set(s.exams.map(examId));
+   if(other.exams.some(e=>!known.has(examId(e))&&prefix(s.draft,e.a))){
+    warnings.push('Начало черновика совпадает с завершённым экзаменом на другом устройстве. Черновик останется в исходной копии.');
+    return [];
+   }
+   return s.draft;
+  }
+  function lab(x,y,label){
+   if(!x||!y||same(x,y))return x||y;
+   if(x.id===y.id&&x.version===1&&y.version===1&&Array.isArray(x.commands)&&Array.isArray(y.commands)){
+    if(prefix(x.commands,y.commands))return y;
+    if(prefix(y.commands,x.commands))return x;
+   }
+   warnings.push(label+'. Состояния тренажёра различаются. Второй вариант останется в исходной копии.');
+   return x;
+  }
+  if(a.hours===6)state.hours=b.hours;
+  else if(b.hours!==6&&a.hours!==b.hours)warnings.push('Расписание различается. Выбрано число часов на этом устройстве.');
+  state.diag=answers(a.diag,b.diag,'Диагностика');
+  state.draft=answers(liveDraft(a,b),liveDraft(b,a),'Экзамен');
+  state.days=limit([...new Set([...a.days,...b.days])].sort(),5000,'Дни обучения');
+  state.errors=limit(history(a.errors,b.errors,errorId),500,'Ошибки');
+  state.exams=limit(history(a.exams,b.exams,examId),200,'Экзамены');
+  for(const [id,data] of Object.entries(b.free))state.free[id]=Object.hasOwn(a.free,id)?lab(a.free[id],data,'Свободная практика'):data;
+  state.units=a.units.map((x,i)=>{
+   const y=b.units[i],label='Урок '+(i+1);
+   const [first,second]=preferRight(x,y)?[y,x]:[x,y];
+   // Only an intact, previously earned result may unlock the next lesson.
+   const u={...first};
+   if(!mastered(u)){
+    u.hints=Math.max(x.hints,y.hints);
+    u.miss=Math.max(x.miss,y.miss);
+    u.attempts=x.attempts.map((v,k)=>Math.max(v,y.attempts[k]));
+    u.seen=x.seen||y.seen;
+   }else if(mastered(second)){
+    const left=lastReview(a,i),right=lastReview(b,i);
+    const schedule=right>left||right===left&&y.due<x.due?y:x;
+    u.due=schedule.due;
+    u.level=schedule.level;
+   }
+   if(second.input&&second.input!==first.input)warnings.push(label+'. Другой вариант ответа останется в исходной копии.');
+   u.work=lab(first.work,second.work,label);
+   if(mastered(u)!==(mastered(x)||mastered(y)))throw Error('Невозможно подтвердить зачёт. Исходные данные не изменены.');
+   return u;
+  });
+  return {state:validate(state),warnings};
+ }
+ return Object.freeze({merge});
+})();
+;
 const shapes={
 home:'M3 10 12 3l9 7v10H14v-6h-4v6H3z', book:'M12 6C9 4 4 4 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',map:'M4 3h6v5H4zM14 16h6v5h-6zM4 16h6v5H4zM7 8v8m0-4h10v4',exam:'M9 5H5v16h14V5h-4M9 3h6v4H9zM9 14l2 2 5-5',
 progress:'M4 4v16h17M8 15v-3m5 3V8m5 7V5',linux:'M4 5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M6 10l3 3-3 3m6 0h5',net:'M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4m-7 4v-4h14v4',
@@ -2209,11 +2313,13 @@ const Labs = (() => {
 })();
 ;
 const $=q=>document.querySelector(q);
-const DB='cyber-academy:v1', serverMode=$('meta[name="academy-server"]').content==='1';
+const DB='cyber-academy:v1', backend=$('meta[name="academy-server"]').content;
+const cloudMode=backend==='supabase', serverMode=cloudMode||backend==='1';
 let state=blank(), account=null, epoch=0, dirty=false, writing=false, conflict=false, localOk=true, frozen=false;
 const dayKey=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const notice=(s='')=>{$('#notice').textContent=s};
-let later; function save(active=false,debounce=false){
+let reading=false, transferring=false, browserCopy=null, later;
+function save(active=false,debounce=false){
  if(active&&!state.days.includes(dayKey()))state.days=[...state.days.slice(-4999),dayKey()];
  if(account){dirty=true;epoch++;clearTimeout(later);status();if(debounce)later=setTimeout(push,1400);else push();return}
  if(frozen)return;
@@ -2232,59 +2338,146 @@ function loadLocal(){
  }catch{
   try{
    state=parseCopy(localStorage.getItem(DB+':prev'));
-   localStorage.setItem(DB,JSON.stringify(state));
+   if(serverMode){frozen=true;localOk=false;browserCopy=JSON.stringify(state)}
+   else localStorage.setItem(DB,JSON.stringify(state));
    notice('Удалось восстановить предыдущую локальную копию. Сделайте экспорт.');
   }catch{localOk=false;frozen=true;notice('Хранилище недоступно или копия повреждена. До импорта изменения останутся в памяти.')}
  }
 }
-function exportState(){
+function downloadCopy(data,name){
  const link=document.createElement('a');
- link.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));
- link.download='progress-'+dayKey()+'-'+Date.now()+'.json';
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+ link.download=name+'-'+dayKey()+'-'+Date.now()+'.json';
  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
 }
+function exportState(){downloadCopy(state,'progress')}
 async function api(path,method='GET',body){
- const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json','X-Academy':'1'},credentials:'same-origin',cache:'no-store',redirect:'error',body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+ const headers={'Content-Type':'application/json','X-Academy':'1'};
+ if(account)headers['X-Academy-Profile']=account.id;
+ const r=await fetch('/api/'+path,{method,headers,credentials:'same-origin',cache:'no-store',redirect:'error',body:body&&JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  if(!r.ok)throw r.status;
  return r.status===204?null:r.json();
 }
-function syncLabel(){return account?(conflict?'Конфликт версий':dirty?'Не сохранено':'На сервере'):localOk?'На устройстве':'В памяти'}
-function status(){if($('#sync'))$('#sync').textContent=syncLabel()}
+function syncLabel(){
+ if(conflict==='session')return 'Нужен вход';
+ if(!account)return localOk?'На устройстве':'В памяти';
+ return conflict?'Конфликт версий':transferring?'Перенос данных':dirty?'Не сохранено':'На сервере';
+}
+function status(){
+ if($('#sync'))$('#sync').textContent=syncLabel();
+ if(account&&$('#server-version'))$('#server-version').textContent=syncLabel()+' · Версия '+account.revision;
+ if($('#merge-conflict'))$('#merge-conflict').hidden=conflict!=='revision';
+}
+function blocked(err){
+ if(err===401||err===403)conflict='session';
+ else if(err===409&&conflict!=='session')conflict='revision';
+ if(conflict==='session'&&account&&!dirty){
+  // Hide the previous owner's data when the cookie expires or switches tabs.
+  // Do not let this temporary view overwrite the browser's pre-login profile.
+  account=null;epoch++;state=blank();frozen=true;localOk=false;
+  go('profile');
+  const message='Сеанс изменился или истёк. Для просмотра результатов войдите заново.';
+  notice(message);
+  return message;
+ }
+ status();
+ if(conflict==='session')return 'Сеанс изменился или истёк. Сохраните свои изменения через «Скачать JSON» и обновите страницу для входа.';
+ if(conflict==='revision')return 'На сервере другая версия. В разделе «Прогресс» выберите «Сравнить версии». Изменения на этом устройстве пока в памяти.';
+ return '';
+}
+function readProfile(result){
+ if(typeof result?.id!=='string'||!result.id||!Number.isSafeInteger(result.revision)||result.revision<0)throw Error('Некорректный профиль');
+ return result.state===null?blank():parseCopy(JSON.stringify(result.state));
+}
+async function putProgress(owner,revision,snapshot,extras={}){
+ const r=await api('progress','PUT',{id:owner.id,revision,state:snapshot,...extras});
+ if(account!==owner||r?.id!==undefined&&r.id!==owner.id)throw 401;
+ if(r?.revision!==revision+1)throw 409;
+ return r.revision;
+}
 async function push(){
- if(writing||conflict||!dirty||!account)return;
+ if(writing||transferring||conflict||!dirty||!account)return;
+ const owner=account;
  writing=true;status();
  try{
-  while(dirty){
+  while(dirty&&account===owner&&!conflict){
    const now=epoch;
-   const r=await api('progress','PUT',{id:account.id,revision:account.revision,state});
-   account.revision=r.revision;
+   owner.revision=await putProgress(owner,owner.revision,state);
    if(epoch===now)dirty=false;
   }
-  notice();
+  if(!conflict)notice();
  }catch(err){
-  conflict=[409,403,401].includes(err);
-  notice(conflict?'Новая версия или смена сессии. Экспортируйте свои ответы в разделе «Прогресс», затем обновите страницу.':'Нет подтверждения сервера. Страница хранит изменения в памяти. Повторите отправку в разделе «Прогресс».');
+  if(account===owner)notice(blocked(err)||'Нет подтверждения сервера. Страница хранит изменения в памяти. Повторите отправку в разделе «Прогресс».');
  }finally{writing=false;status()}
 }
-function attach(result){
- const data=result.state?parseCopy(JSON.stringify(result.state)):blank();
+function attach(result,dest='home'){
+ const data=readProfile(result);
  account={id:result.id,revision:result.revision};
- state=data;conflict=dirty=false;notice();go('home');
+ clearTimeout(later);epoch++;
+ state=data;conflict=dirty=false;notice();go(dest);
 }
-async function pull(){
- if(!account||writing||dirty)return;
+async function pull(manual=false){
+ if(!account||reading||writing||transferring||dirty||conflict){
+  if(manual)notice(blocked()||'Подождите завершения записи или повторите отправку в разделе «Прогресс».');
+  return;
+ }
  const before=epoch,owner=account;
+ const busy=()=>account!==owner||before!==epoch||dirty||transferring||conflict||$('dialog[open]')?.open;
+ if(busy())return;
+ reading=true;
  try{
   const r=await api('progress');
-  if(account!==owner||before!==epoch||dirty)return;
+  if(busy())return;
   if(r.id!==owner.id)throw 401;
-  if(r.revision!==owner.revision){attach(r);notice('Загружено продолжение с другого устройства.')}
-  else notice();
- }catch(err){if(account)notice(err===401?'Сессия изменилась. Обновите страницу для входа.':'Не удалось проверить обновления на сервере.')}
+  if(r.revision>owner.revision){
+   // Do not drop unsent text in a trainer or a form when a background check finishes.
+   if(!manual&&document.activeElement?.matches('input,textarea,select')){
+    notice('На другом устройстве есть обновление. Завершите ввод и проверьте версии в профиле.');
+    return;
+   }
+   attach(r,['profile','progress'].includes(page)?page:'home');
+   notice('Загружено продолжение с другого устройства.');
+  }else if(manual)notice('На устройстве актуальная версия.');
+ }catch(err){if(!busy())notice(blocked(err)||'Не удалось проверить обновления на сервере.')}
+ finally{reading=false}
 }
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
-window.addEventListener('online',()=>dirty?push():pull());
-window.addEventListener('focus',pull);
+// Hold a proposal in memory until confirmation. The server archives both originals
+// in the same transaction as the revision-checked update.
+function currentProposal(p){
+ return p.owner===account&&p.epoch===epoch&&!writing&&!transferring&&
+  p.before===JSON.stringify(state)&&p.conflict===conflict&&
+  (p.conflict==='revision'||!dirty&&!conflict)&&p.owner.revision===p.revision;
+}
+async function proposeMerge(source,resolve){
+ if(!account||writing||transferring||conflict==='session'||(resolve?conflict!=='revision':dirty||conflict))throw Error('Профиль занят');
+ const p={owner:account,revision:account.revision,before:JSON.stringify(state),epoch,conflict,source};
+ const remote=await api('progress');
+ if(!currentProposal(p))throw Error('Профиль изменился');
+ if(remote.id!==p.owner.id)throw 401;
+ const original=readProfile(remote);
+ if(remote.revision<p.revision)throw Error('Устаревшая версия');
+ return {...p,original,serverRevision:remote.revision,...AcademyMerge.merge(source,original)};
+}
+async function applyMerge(p){
+ if(!currentProposal(p))throw Error('Профиль изменился');
+ transferring=true;status();
+ try{
+  const revision=await putProgress(p.owner,p.serverRevision,p.state,{source:p.source});
+  if(epoch!==p.epoch||JSON.stringify(state)!==p.before)throw 409;
+  attach({id:p.owner.id,revision,state:p.state},'progress');
+  notice('Прогресс объединён. Обе исходные версии доступны в разделе «Архив переносов».');
+ }finally{transferring=false;status()}
+}
+function syncWhenActive(){
+ if(account&&!document.hidden&&!conflict&&!transferring)return dirty?push():pull();
+}
+if(serverMode){
+ window.addEventListener('online',syncWhenActive);
+ window.addEventListener('focus',syncWhenActive);
+ document.addEventListener('visibilitychange',()=>document.hidden?push():syncWhenActive());
+ window.setInterval(syncWhenActive,45000);
+}
+window.addEventListener('beforeunload',e=>{if(dirty||transferring){e.preventDefault();e.returnValue=''}});
 window.addEventListener('storage',e=>{
  if(!account&&e.key===DB&&e.newValue&&e.newValue!==JSON.stringify(state)){
   frozen=true;localOk=false;status();notice('В другой вкладке есть изменения. Обновите страницу или сохраните свою версию через экспорт.');
@@ -2350,14 +2543,28 @@ function week(j){
  const start=j*3;
  popup('Неделя '+(j+1)+' · '+TRACK[j][0],`<p>${TRACK[j][1]}</p><div class="stack">${LESSONS.slice(start,start+3).map((l,k)=>button('lesson:'+(start+k),icon(mastered(state.units[start+k])?'check':gate(state,start+k)?'book':'lock')+esc(l.title),'secondary',!gate(state,start+k))).join('')}</div><p class="muted">Уроки открываются после диагностики и зачёта предыдущих тем.</p>${call('resume','К текущему шагу')}`);
 }
+function profileSync(){
+ if(!serverMode)return '<p>В этой версии прогресс остаётся в браузере. Синхронизация и доступ ChatGPT здесь отключены. Сохраните JSON в разделе «Прогресс». Когда появится серверный профиль, в нём можно будет выбрать «Объединить с файлом».</p>';
+ if(account)return `<p id="server-version">${syncLabel()} · Версия ${account.revision}</p>
+  <p>Для переноса старой копии откройте «Управление прогрессом». Перед записью вы сможете сравнить результаты.</p>
+  <div class="row">${button('pull','Проверить обновления')}${button('logout','Выйти')}</div>
+  <h3>Доступ ChatGPT</h3>
+  <p>${location.protocol==='https:'?'Адрес MCP для подключения в ChatGPT · <code>'+esc(location.origin)+'/mcp</code>':'Для подключения нужен доступный ChatGPT сервер с HTTPS.'}</p>
+  <p>После вашего разрешения ChatGPT сможет читать результаты. Доступ можно отозвать в любой момент.</p>
+  ${button('revoke','Отозвать доступ ChatGPT')}`;
+ const fields=cloudMode?`<input name="email" aria-label="Электронная почта" type="email" autocomplete="username" placeholder="Электронная почта" required maxlength="254">
+   <input name="password" aria-label="Пароль" type="password" autocomplete="current-password" placeholder="Пароль" required>`:
+   '<input name="key" aria-label="Ключ аккаунта" autocomplete="current-password" placeholder="Ключ аккаунта" type="password" required maxlength="64">';
+ return `<p>${cloudMode?'На всех устройствах войдите с одной почтой и паролем.':'Ключ для личного сервера выдаёт его владелец.'} Локальная копия останется в этом браузере. Вы сами выбираете, перенести ли её в профиль.</p>
+  <form id="loginForm" class="${cloudMode?'stack':'row'}">${fields}<button class="primary">Войти</button></form>`;
+}
 function profilePage(){
  return `<h1>Профиль</h1><div class="stack"><section class="panel"><h2>Имя в этом браузере</h2>
  <p>Имя видно только на этом устройстве. Оно не попадает в экспорт.</p>
  <form id="displayForm" class="row"><input type="text" aria-label="Имя" name="display" maxlength="28" placeholder="Как к вам обращаться" value="${esc(displayName)}"><button class="secondary">Сохранить имя</button></form>
- <p>${account?'Прогресс хранится на сервере академии. На другом устройстве войдите тем же ключом после появления статуса «На сервере».':'Прогресс хранится в этом браузере. Перед сменой устройства, файла или очисткой данных экспортируйте копию. Восстановление доступно в разделе «Прогресс».'}</p>
+ <p>${account?'Прогресс хранится на сервере академии. Перед сменой устройства дождитесь статуса «На сервере» и войдите в тот же аккаунт.':'Прогресс хранится в этом браузере. Перед сменой устройства, файла или очисткой данных экспортируйте копию. Восстановление доступно в разделе «Прогресс».'}</p>
  <div class="row">${button('go:progress','Управление прогрессом','primary')}${button('export','Скачать копию')}</div></section>
- <section class="panel"><h2>Синхронизация</h2>
- ${!serverMode?'<p>В автономной версии сервер отключён. Для общего аккаунта запустите сервер из комплекта и откройте его адрес. Инструкция в docs/SERVER.md.</p>':account?`<p>${syncLabel()} · Версия ${account.revision}</p><div class="row">${button('pull','Проверить обновления')}${button('logout','Выйти')}</div>`:`<p>Ключ для личного сервера выдаёт его владелец. Вход откроет отдельный профиль. Для переноса локальных результатов сначала скачайте копию, затем импортируйте её в аккаунт.</p><form id="loginForm" class="row"><input name="key" aria-label="Ключ аккаунта" autocomplete="current-password" placeholder="Ключ аккаунта" type="password" required maxlength="64"><button class="primary">Войти</button></form>`}</section></div>`;
+ <section class="panel"><h2>Синхронизация</h2>${profileSync()}</section></div>`;
 }
 ;
 // Public view adapters. No remote data or third-party dependency is needed here.
@@ -2414,14 +2621,15 @@ const RecordViews = (() => {
       <ul class="rec-list">${schedule.map(({u,i})=>`<li><span>${esc(LESSONS[i].title)}</span><time class="${u.due<=now?'teal':'muted'}">${u.due<=now?'Пора повторить':date(u.due)+' · '+time(u.due)}</time></li>`).join('')}</ul>`}</section>`;
   }
   function sessionInfo(){
-    // The header's #sync is updated by storage.js while a request is pending.
     const local=localOk&&!frozen;
-    let text=account?'Общий профиль на сервере. Ключ входа в экспорт не входит.':local?'Локальная запись в этом браузере. Для переноса используйте файл JSON.':'Сейчас изменения могут остаться только в памяти. Сохраните копию перед закрытием.';
-    if(conflict&&account) text='Сеанс или версия изменились. Сначала экспортируйте ответы, затем обновите страницу.';
+    const text=account?'Для переноса с GitHub Pages или из HTML-файла скачайте JSON в прежней версии академии. На новом сайте выберите «Объединить с файлом». Для старого профиля с этого сайта выберите «Из этого браузера».':
+     local?'Локальная запись в этом браузере. Для переноса используйте файл JSON.':'Сейчас изменения могут остаться только в памяти. Сохраните копию перед закрытием.';
     return `<section class="panel">${label('archive','Хранение и перенос')}
       <p>${text}</p>
-      <div class="row">${button('export','Скачать JSON','secondary')}${ctl('pick','Восстановить из файла')}
-      ${!account?ctl('previous','Предыдущая копия'):''}${button('go:profile','Профиль','ghost')}${account?button('retry','Повторить отправку','ghost'):''}</div>
+      <div class="row">${button('export','Скачать JSON','secondary')}${ctl('pick',account?'Объединить с файлом':'Восстановить из файла')}
+      ${account?`${ctl('browser','Из этого браузера')}${ctl('archives','Архив переносов')}
+        <span id="merge-conflict" ${conflict==='revision'?'':'hidden'}>${ctl('compare','Сравнить версии')}</span>
+        ${button('retry','Повторить отправку','ghost')}`:ctl('previous','Предыдущая копия')}${button('go:profile','Профиль','ghost')}</div>
       <p class="rec-small muted">В копии есть попытки, история и ввод тренажёров. Храните её приватно.${account?'':' Браузер хранит один предыдущий снимок, если данные менялись.'}</p>
       <input id="rec-file" type="file" accept=".json,application/json" hidden>
       <div role="status" id="rec-message"></div><dialog class="rec-import" aria-labelledby="rec-confirm-title"></dialog></section>`;
@@ -2577,42 +2785,110 @@ const RecordViews = (() => {
     const area=document.querySelector('#rec-message');
     if(area)area.textContent=message;
   }
-  function preview(raw,source){
-    const dialog=document.querySelector('.rec-import');
-    if(!dialog||dialog.open)return;
-    if(account&&(writing||dirty||conflict)){
-      say('Сначала сохраните текущие изменения на сервере или экспортируйте их и обновите страницу.');
+  function comparison(before,after){
+    return `<div class="rec-split">Пройдено уроков <b>${count(before)} → ${count(after)}</b></div>
+      <div class="rec-split">Попыток контроля <b>${before.exams.length} → ${after.exams.length}</b></div>
+      <div class="rec-split">Ответов диагностики <b>${before.diag.length} → ${after.diag.length}</b></div>`;
+  }
+  function openDialog(dialog){
+    dialog.querySelector('[data-record="cancel"]').onclick=()=>dialog.close();
+    dialog.onclose=()=>{dialog.oncancel=null;dialog.replaceChildren()};
+    dialog.showModal();
+  }
+  async function showMerge(dialog,candidate,source,resolve){
+    const owner=account;
+    if(conflict==='session'||!resolve&&(writing||dirty||conflict)){
+      say(blocked()||'Сначала отправьте текущие изменения на сервер.');
       return;
     }
+    say('Проверяем версию на сервере…');
+    let p;
+    try{p=await proposeMerge(candidate,resolve)}
+    catch(err){
+      if(owner===account)say(blocked(err)||'Не удалось подготовить объединение. Проверьте подключение и обе копии. Прогресс сохранён без изменений.');
+      return;
+    }
+    if(!dialog.isConnected||dialog.open||!currentProposal(p))return;
+    say('');
+    dialog.innerHTML=`<h2 id="rec-confirm-title">Объединить прогресс?</h2>
+      <p>В текущий аккаунт попадут результаты, история и ввод тренажёров. Проверьте, что обе копии ваши. Сервер сохранит исходные версии в архиве. Локальный профиль останется без изменений.</p>
+      <div class="rec-preview"><small>${esc(source)} · зачтено ${count(candidate)} из 12</small>
+        <p>Серверная версия ${p.serverRevision} → после переноса</p>${comparison(p.original,p.state)}
+      </div>${p.warnings.map(w=>'<p class="warn">'+esc(w)+'</p>').join('')}
+      <div class="row">${ctl('cancel','Отмена','autofocus')}${button('export','Скачать текущую','ghost')}${ctl('apply','Объединить и сохранить')}</div>`;
+    const apply=dialog.querySelector('[data-record="apply"]');
+    apply.onclick=async()=>{
+      if(apply.disabled)return;
+      apply.disabled=true;
+      dialog.querySelector('[data-record="cancel"]').disabled=true;
+      dialog.oncancel=e=>e.preventDefault();
+      try{await applyMerge(p)}
+      catch(err){
+        if(owner===account){
+          if(err===409&&!dirty)say('Версия на сервере изменилась. Проверьте обновления в профиле и выберите исходную копию ещё раз.');
+          else say(blocked(err)||'Объединение не подтверждено. Проверьте связь и актуальную версию на сервере перед повторной попыткой.');
+        }
+      }finally{dialog.close()}
+    };
+    openDialog(dialog);
+  }
+  async function archives(){
+    const dialog=document.querySelector('.rec-import'),owner=account;
+    if(!owner||!dialog||dialog.open||conflict==='session')return;
+    say('Загружаем архив…');
+    try{
+      const {backups}=await api('backups');
+      if(account!==owner||dialog.open||!dialog.isConnected)return;
+      if(!backups.length){say('Архив появится после первого объединения.');return}
+      const rows=backups.map(({revision,created})=>{
+        if(!Number.isSafeInteger(revision)||revision<0||!Number.isFinite(created))throw Error();
+        return `<div class="rec-preview"><p>${date(created)} · ${time(created)} · Версия ${revision}</p>
+          <div class="row">${ctl('servercopy-'+revision,'С сервера')}${ctl('sourcecopy-'+revision,'Перенесённая копия')}</div></div>`;
+      });
+      say('');
+      dialog.innerHTML=`<h2 id="rec-confirm-title">Архив переносов</h2>
+        <p>Скачайте исходную версию в JSON. Для переноса откройте её через «Объединить с файлом».</p>
+        ${ctl('cancel','Закрыть','autofocus')}<div role="status" id="archive-status"></div>${rows.join('')}`;
+      openDialog(dialog);
+    }catch(err){if(account===owner)say(blocked(err)||'Не удалось загрузить архив.')}
+  }
+  async function downloadBackup(key,revision){
+    const owner=account,dialog=document.querySelector('.rec-import'),message=document.querySelector('#archive-status');
+    if(!owner||!dialog?.open||!message||conflict==='session'||!/^\d+$/.test(revision))return;
+    message.textContent='Читаем копию…';
+    try{
+      const r=await api('backups/'+revision);
+      if(account!==owner||!dialog.open||!message.isConnected)return;
+      const data=key==='servercopy'?r.state:r.source;
+      if(data===null){message.textContent='В тот момент серверный профиль был пуст.';return}
+      downloadCopy(parseCopy(JSON.stringify(data)),key+'-'+revision);
+      message.textContent='Файл подготовлен. Храните его приватно.';
+    }catch(err){if(account===owner)message.textContent=blocked(err)||'Не удалось получить копию.'}
+  }
+  function preview(raw,source,resolve=false){
+    const dialog=document.querySelector('.rec-import');
+    if(!dialog||dialog.open)return;
     let candidate;
-    try{ candidate=parseCopy(raw); }
-    catch{ say('Не удалось прочитать копию Cyber Academy версии 1. Текущий прогресс не изменён.'); return; }
-    const owner=account, before=JSON.stringify(state), wasFrozen=frozen;
-    const destination=account?'Данные будут отправлены в текущий серверный профиль и станут доступны на других устройствах этого аккаунта.':'Копия заменит текущий локальный прогресс в этом браузере.';
+    try{candidate=parseCopy(raw)}
+    catch{say('Не удалось прочитать копию Cyber Academy версии 1. Текущий прогресс не изменён.');return}
+    if(account)return showMerge(dialog,candidate,source,resolve);
+    const before=JSON.stringify(state),wasFrozen=frozen;
     dialog.innerHTML=`<h2 id="rec-confirm-title">Заменить прогресс?</h2>
-      <p>${destination} Истории не объединяются. Скачайте прежнюю копию перед заменой.</p>
-      ${wasFrozen&&!account?'<p>Возможна перезапись данных другой вкладки. Убедитесь, что сохранили их отдельно.</p>':''}
-      <div class="rec-preview"><small>${esc(source)}</small>
-        <div class="rec-split">Пройдено уроков <b>${count(state)} → ${count(candidate)}</b></div>
-        <div class="rec-split">Попыток контроля <b>${state.exams.length} → ${candidate.exams.length}</b></div>
-        <div class="rec-split">Ответов диагностики <b>${state.diag.length} → ${candidate.diag.length}</b></div>
-      </div>
-      <div class="row">${ctl('cancel','Отмена','autofocus')}${button('export','Скачать текущую','ghost')}${ctl('apply',account?'Заменить на сервере':'Заменить локально')}</div>`;
-    dialog.querySelector('[data-record="cancel"]').onclick=()=>dialog.close();
+      <p>Копия заменит текущий локальный прогресс в этом браузере. Истории не объединяются. Скачайте прежнюю копию перед заменой.</p>
+      ${wasFrozen?'<p>Возможна перезапись данных другой вкладки. Убедитесь, что сохранили их отдельно.</p>':''}
+      <div class="rec-preview"><small>${esc(source)}</small>${comparison(state,candidate)}</div>
+      <div class="row">${ctl('cancel','Отмена','autofocus')}${button('export','Скачать текущую','ghost')}${ctl('apply','Заменить локально')}</div>`;
     dialog.querySelector('[data-record="apply"]').onclick=()=>{
       dialog.close();
-      if(owner!==account||frozen!==wasFrozen||JSON.stringify(state)!==before||account&&(dirty||writing||conflict)){
+      if(account||frozen!==wasFrozen||JSON.stringify(state)!==before){
         say('Профиль изменился. Проверьте его и выберите копию заново.');
         return;
       }
-      if(!account){ frozen=false; localOk=true; }
-      state=candidate;
-      save();
-      go('progress');
-      notice(account?'Копия загружена. Дождитесь подтверждения сервера.':localOk?'Прогресс восстановлен из копии.':'Прогресс загружен только в память. Экспортируйте его до закрытия.');
+      frozen=false;localOk=true;
+      state=candidate;save();go('progress');
+      notice(localOk?'Прогресс восстановлен из копии.':'Прогресс загружен только в память. Экспортируйте его до закрытия.');
     };
-    dialog.onclose=()=>dialog.replaceChildren();
-    dialog.showModal();
+    openDialog(dialog);
   }
   document.addEventListener('input',e=>{
     if(e.target.id==='rec-search')document.querySelector('#rec-matches').innerHTML=matches(e.target.value);
@@ -2627,10 +2903,10 @@ const RecordViews = (() => {
     const owner=account;
     try{
       const raw=await file.text();
-      if(input.isConnected&&owner===account)preview(raw,file.name);
+      if(input.isConnected&&owner===account)await preview(raw,file.name);
     }catch{say('Файл недоступен. Выберите локальную копию JSON.');}
   });
-  document.addEventListener('click',e=>{
+  document.addEventListener('click',async e=>{
     const target=e.target.closest?.('[data-record]');
     if(!target)return;
     const [key,n]=target.dataset.record.split('-');
@@ -2647,6 +2923,18 @@ const RecordViews = (() => {
     }else if(key==='pick'){
       say('');
       document.querySelector('#rec-file').click();
+    }else if(key==='browser'&&account){
+      try{
+        const raw=browserCopy??localStorage.getItem(DB);
+        if(!raw||raw===JSON.stringify(blank()))say('В этом браузере для данного сайта нет локального прогресса. Для другой версии академии используйте JSON.');
+        else await preview(raw,'Локальная копия в этом браузере');
+      }catch{say('Локальная копия недоступна. Выберите файл JSON.')}
+    }else if(key==='compare'&&account&&conflict==='revision'){
+      await preview(JSON.stringify(state),'Изменения на этом устройстве',true);
+    }else if(key==='archives'&&account){
+      await archives();
+    }else if(['servercopy','sourcecopy'].includes(key)&&account){
+      await downloadBackup(key,n);
     }else if(key==='previous'&&!account){
       try {
         const raw=localStorage.getItem(DB+':prev');
@@ -2926,10 +3214,27 @@ document.addEventListener('click',async e=>{
  }
  case 'export':exportState();break;
  case 'retry':push();break;
- case 'pull':await pull();render();break;
+ case 'pull':await pull(true);break;
+ case 'revoke':
+  if(!serverMode||!account||conflict==='session')break;
+  popup('Отозвать доступ ChatGPT?',`<p>ChatGPT потеряет доступ к новым результатам академии. Уже прочитанные сведения могут остаться в чатах.</p>
+    <div class="row">${button('close','Отмена')}${button('confirmRevoke','Отозвать доступ','primary')}</div>`);
+  break;
+ case 'confirmRevoke':{
+  const owner=account;
+  if(!serverMode||!owner||conflict==='session'||b.disabled)break;
+  b.disabled=true;
+  try{
+   await api('mcp/revoke','POST',{});
+   if(owner===account)notice('Доступ ChatGPT к учебным результатам отозван.');
+  }catch(err){if(owner===account)notice(blocked(err)||'Сервер не подтвердил отзыв доступа. Повторите попытку.')}
+  finally{$('#modal').close()}
+  break;
+ }
  case 'logout':
-  if(dirty){notice('Перед выходом сохраните изменения на сервере или экспортируйте копию и обновите страницу.');break}
-  try{await api('logout','POST',{});location.reload()}catch{notice('Выход не подтверждён. Проверьте подключение.')}break;
+  if(!account||transferring||writing||dirty){notice('Перед выходом сохраните изменения на сервере или экспортируйте копию и обновите страницу.');break}
+  if(conflict==='session'){location.reload();break}
+  try{await api('logout','POST',{});location.reload()}catch(err){notice(blocked(err)||'Выход не подтверждён. Проверьте подключение.')}break;
  }
 });
 document.addEventListener('submit',async e=>{
@@ -2941,10 +3246,21 @@ document.addEventListener('submit',async e=>{
  if(e.target.id==='taskForm'){e.preventDefault();submitTask(e.target.elements.answer.value)}
  if(e.target.id==='loginForm'){
   e.preventDefault();
-  const form=e.target;form.querySelector('button').disabled=true;
-  try{attach(await api('login','POST',{key:form.elements.key.value.trim()}))}
-  catch(err){notice(err===401?'Ключ не подошёл. Проверьте введённые символы.':err===429?'Слишком много попыток. Повторите через минуту.':'Вход не подтверждён. Проверьте адрес сервера и соединение.')}
-  finally{form.reset();form.querySelector('button').disabled=false}
+  const form=e.target,submit=form.querySelector('button');
+  if(!serverMode||account||submit.disabled)return;
+  submit.disabled=true;
+  const credentials=cloudMode?{email:form.elements.email.value.trim(),password:form.elements.password.value}:{key:form.elements.key.value.trim()};
+  try{
+   const result=await api('login','POST',credentials);
+   const previous=JSON.stringify(state);
+   if((frozen||!localOk)&&previous!==JSON.stringify(blank()))browserCopy=previous;
+   const hasProgress=previous!==JSON.stringify(blank());
+   attach(result,hasProgress?'progress':'home');
+   if(hasProgress)notice('Вы вошли в профиль. Чтобы перенести данные, выберите «Из этого браузера» в разделе «Прогресс».');
+  }catch(err){
+   const invalid=cloudMode?'Проверьте почту и пароль.':'Ключ не подошёл. Проверьте введённые символы.';
+   notice(err===401?invalid:err===429?'Слишком много попыток. Повторите через минуту.':'Вход не подтверждён. Проверьте адрес сервера и соединение.');
+  }finally{form.reset();submit.disabled=false}
  }
 });
 document.addEventListener('input',e=>{

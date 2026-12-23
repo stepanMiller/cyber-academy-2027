@@ -52,14 +52,15 @@ const RecordViews = (() => {
       <ul class="rec-list">${schedule.map(({u,i})=>`<li><span>${esc(LESSONS[i].title)}</span><time class="${u.due<=now?'teal':'muted'}">${u.due<=now?'Пора повторить':date(u.due)+' · '+time(u.due)}</time></li>`).join('')}</ul>`}</section>`;
   }
   function sessionInfo(){
-    // The header's #sync is updated by storage.js while a request is pending.
     const local=localOk&&!frozen;
-    let text=account?'Общий профиль на сервере. Ключ входа в экспорт не входит.':local?'Локальная запись в этом браузере. Для переноса используйте файл JSON.':'Сейчас изменения могут остаться только в памяти. Сохраните копию перед закрытием.';
-    if(conflict&&account) text='Сеанс или версия изменились. Сначала экспортируйте ответы, затем обновите страницу.';
+    const text=account?'Для переноса с GitHub Pages или из HTML-файла скачайте JSON в прежней версии академии. На новом сайте выберите «Объединить с файлом». Для старого профиля с этого сайта выберите «Из этого браузера».':
+     local?'Локальная запись в этом браузере. Для переноса используйте файл JSON.':'Сейчас изменения могут остаться только в памяти. Сохраните копию перед закрытием.';
     return `<section class="panel">${label('archive','Хранение и перенос')}
       <p>${text}</p>
-      <div class="row">${button('export','Скачать JSON','secondary')}${ctl('pick','Восстановить из файла')}
-      ${!account?ctl('previous','Предыдущая копия'):''}${button('go:profile','Профиль','ghost')}${account?button('retry','Повторить отправку','ghost'):''}</div>
+      <div class="row">${button('export','Скачать JSON','secondary')}${ctl('pick',account?'Объединить с файлом':'Восстановить из файла')}
+      ${account?`${ctl('browser','Из этого браузера')}${ctl('archives','Архив переносов')}
+        <span id="merge-conflict" ${conflict==='revision'?'':'hidden'}>${ctl('compare','Сравнить версии')}</span>
+        ${button('retry','Повторить отправку','ghost')}`:ctl('previous','Предыдущая копия')}${button('go:profile','Профиль','ghost')}</div>
       <p class="rec-small muted">В копии есть попытки, история и ввод тренажёров. Храните её приватно.${account?'':' Браузер хранит один предыдущий снимок, если данные менялись.'}</p>
       <input id="rec-file" type="file" accept=".json,application/json" hidden>
       <div role="status" id="rec-message"></div><dialog class="rec-import" aria-labelledby="rec-confirm-title"></dialog></section>`;
@@ -215,42 +216,110 @@ const RecordViews = (() => {
     const area=document.querySelector('#rec-message');
     if(area)area.textContent=message;
   }
-  function preview(raw,source){
-    const dialog=document.querySelector('.rec-import');
-    if(!dialog||dialog.open)return;
-    if(account&&(writing||dirty||conflict)){
-      say('Сначала сохраните текущие изменения на сервере или экспортируйте их и обновите страницу.');
+  function comparison(before,after){
+    return `<div class="rec-split">Пройдено уроков <b>${count(before)} → ${count(after)}</b></div>
+      <div class="rec-split">Попыток контроля <b>${before.exams.length} → ${after.exams.length}</b></div>
+      <div class="rec-split">Ответов диагностики <b>${before.diag.length} → ${after.diag.length}</b></div>`;
+  }
+  function openDialog(dialog){
+    dialog.querySelector('[data-record="cancel"]').onclick=()=>dialog.close();
+    dialog.onclose=()=>{dialog.oncancel=null;dialog.replaceChildren()};
+    dialog.showModal();
+  }
+  async function showMerge(dialog,candidate,source,resolve){
+    const owner=account;
+    if(conflict==='session'||!resolve&&(writing||dirty||conflict)){
+      say(blocked()||'Сначала отправьте текущие изменения на сервер.');
       return;
     }
+    say('Проверяем версию на сервере…');
+    let p;
+    try{p=await proposeMerge(candidate,resolve)}
+    catch(err){
+      if(owner===account)say(blocked(err)||'Не удалось подготовить объединение. Проверьте подключение и обе копии. Прогресс сохранён без изменений.');
+      return;
+    }
+    if(!dialog.isConnected||dialog.open||!currentProposal(p))return;
+    say('');
+    dialog.innerHTML=`<h2 id="rec-confirm-title">Объединить прогресс?</h2>
+      <p>В текущий аккаунт попадут результаты, история и ввод тренажёров. Проверьте, что обе копии ваши. Сервер сохранит исходные версии в архиве. Локальный профиль останется без изменений.</p>
+      <div class="rec-preview"><small>${esc(source)} · зачтено ${count(candidate)} из 12</small>
+        <p>Серверная версия ${p.serverRevision} → после переноса</p>${comparison(p.original,p.state)}
+      </div>${p.warnings.map(w=>'<p class="warn">'+esc(w)+'</p>').join('')}
+      <div class="row">${ctl('cancel','Отмена','autofocus')}${button('export','Скачать текущую','ghost')}${ctl('apply','Объединить и сохранить')}</div>`;
+    const apply=dialog.querySelector('[data-record="apply"]');
+    apply.onclick=async()=>{
+      if(apply.disabled)return;
+      apply.disabled=true;
+      dialog.querySelector('[data-record="cancel"]').disabled=true;
+      dialog.oncancel=e=>e.preventDefault();
+      try{await applyMerge(p)}
+      catch(err){
+        if(owner===account){
+          if(err===409&&!dirty)say('Версия на сервере изменилась. Проверьте обновления в профиле и выберите исходную копию ещё раз.');
+          else say(blocked(err)||'Объединение не подтверждено. Проверьте связь и актуальную версию на сервере перед повторной попыткой.');
+        }
+      }finally{dialog.close()}
+    };
+    openDialog(dialog);
+  }
+  async function archives(){
+    const dialog=document.querySelector('.rec-import'),owner=account;
+    if(!owner||!dialog||dialog.open||conflict==='session')return;
+    say('Загружаем архив…');
+    try{
+      const {backups}=await api('backups');
+      if(account!==owner||dialog.open||!dialog.isConnected)return;
+      if(!backups.length){say('Архив появится после первого объединения.');return}
+      const rows=backups.map(({revision,created})=>{
+        if(!Number.isSafeInteger(revision)||revision<0||!Number.isFinite(created))throw Error();
+        return `<div class="rec-preview"><p>${date(created)} · ${time(created)} · Версия ${revision}</p>
+          <div class="row">${ctl('servercopy-'+revision,'С сервера')}${ctl('sourcecopy-'+revision,'Перенесённая копия')}</div></div>`;
+      });
+      say('');
+      dialog.innerHTML=`<h2 id="rec-confirm-title">Архив переносов</h2>
+        <p>Скачайте исходную версию в JSON. Для переноса откройте её через «Объединить с файлом».</p>
+        ${ctl('cancel','Закрыть','autofocus')}<div role="status" id="archive-status"></div>${rows.join('')}`;
+      openDialog(dialog);
+    }catch(err){if(account===owner)say(blocked(err)||'Не удалось загрузить архив.')}
+  }
+  async function downloadBackup(key,revision){
+    const owner=account,dialog=document.querySelector('.rec-import'),message=document.querySelector('#archive-status');
+    if(!owner||!dialog?.open||!message||conflict==='session'||!/^\d+$/.test(revision))return;
+    message.textContent='Читаем копию…';
+    try{
+      const r=await api('backups/'+revision);
+      if(account!==owner||!dialog.open||!message.isConnected)return;
+      const data=key==='servercopy'?r.state:r.source;
+      if(data===null){message.textContent='В тот момент серверный профиль был пуст.';return}
+      downloadCopy(parseCopy(JSON.stringify(data)),key+'-'+revision);
+      message.textContent='Файл подготовлен. Храните его приватно.';
+    }catch(err){if(account===owner)message.textContent=blocked(err)||'Не удалось получить копию.'}
+  }
+  function preview(raw,source,resolve=false){
+    const dialog=document.querySelector('.rec-import');
+    if(!dialog||dialog.open)return;
     let candidate;
-    try{ candidate=parseCopy(raw); }
-    catch{ say('Не удалось прочитать копию Cyber Academy версии 1. Текущий прогресс не изменён.'); return; }
-    const owner=account, before=JSON.stringify(state), wasFrozen=frozen;
-    const destination=account?'Данные будут отправлены в текущий серверный профиль и станут доступны на других устройствах этого аккаунта.':'Копия заменит текущий локальный прогресс в этом браузере.';
+    try{candidate=parseCopy(raw)}
+    catch{say('Не удалось прочитать копию Cyber Academy версии 1. Текущий прогресс не изменён.');return}
+    if(account)return showMerge(dialog,candidate,source,resolve);
+    const before=JSON.stringify(state),wasFrozen=frozen;
     dialog.innerHTML=`<h2 id="rec-confirm-title">Заменить прогресс?</h2>
-      <p>${destination} Истории не объединяются. Скачайте прежнюю копию перед заменой.</p>
-      ${wasFrozen&&!account?'<p>Возможна перезапись данных другой вкладки. Убедитесь, что сохранили их отдельно.</p>':''}
-      <div class="rec-preview"><small>${esc(source)}</small>
-        <div class="rec-split">Пройдено уроков <b>${count(state)} → ${count(candidate)}</b></div>
-        <div class="rec-split">Попыток контроля <b>${state.exams.length} → ${candidate.exams.length}</b></div>
-        <div class="rec-split">Ответов диагностики <b>${state.diag.length} → ${candidate.diag.length}</b></div>
-      </div>
-      <div class="row">${ctl('cancel','Отмена','autofocus')}${button('export','Скачать текущую','ghost')}${ctl('apply',account?'Заменить на сервере':'Заменить локально')}</div>`;
-    dialog.querySelector('[data-record="cancel"]').onclick=()=>dialog.close();
+      <p>Копия заменит текущий локальный прогресс в этом браузере. Истории не объединяются. Скачайте прежнюю копию перед заменой.</p>
+      ${wasFrozen?'<p>Возможна перезапись данных другой вкладки. Убедитесь, что сохранили их отдельно.</p>':''}
+      <div class="rec-preview"><small>${esc(source)}</small>${comparison(state,candidate)}</div>
+      <div class="row">${ctl('cancel','Отмена','autofocus')}${button('export','Скачать текущую','ghost')}${ctl('apply','Заменить локально')}</div>`;
     dialog.querySelector('[data-record="apply"]').onclick=()=>{
       dialog.close();
-      if(owner!==account||frozen!==wasFrozen||JSON.stringify(state)!==before||account&&(dirty||writing||conflict)){
+      if(account||frozen!==wasFrozen||JSON.stringify(state)!==before){
         say('Профиль изменился. Проверьте его и выберите копию заново.');
         return;
       }
-      if(!account){ frozen=false; localOk=true; }
-      state=candidate;
-      save();
-      go('progress');
-      notice(account?'Копия загружена. Дождитесь подтверждения сервера.':localOk?'Прогресс восстановлен из копии.':'Прогресс загружен только в память. Экспортируйте его до закрытия.');
+      frozen=false;localOk=true;
+      state=candidate;save();go('progress');
+      notice(localOk?'Прогресс восстановлен из копии.':'Прогресс загружен только в память. Экспортируйте его до закрытия.');
     };
-    dialog.onclose=()=>dialog.replaceChildren();
-    dialog.showModal();
+    openDialog(dialog);
   }
   document.addEventListener('input',e=>{
     if(e.target.id==='rec-search')document.querySelector('#rec-matches').innerHTML=matches(e.target.value);
@@ -265,10 +334,10 @@ const RecordViews = (() => {
     const owner=account;
     try{
       const raw=await file.text();
-      if(input.isConnected&&owner===account)preview(raw,file.name);
+      if(input.isConnected&&owner===account)await preview(raw,file.name);
     }catch{say('Файл недоступен. Выберите локальную копию JSON.');}
   });
-  document.addEventListener('click',e=>{
+  document.addEventListener('click',async e=>{
     const target=e.target.closest?.('[data-record]');
     if(!target)return;
     const [key,n]=target.dataset.record.split('-');
@@ -285,6 +354,18 @@ const RecordViews = (() => {
     }else if(key==='pick'){
       say('');
       document.querySelector('#rec-file').click();
+    }else if(key==='browser'&&account){
+      try{
+        const raw=browserCopy??localStorage.getItem(DB);
+        if(!raw||raw===JSON.stringify(blank()))say('В этом браузере для данного сайта нет локального прогресса. Для другой версии академии используйте JSON.');
+        else await preview(raw,'Локальная копия в этом браузере');
+      }catch{say('Локальная копия недоступна. Выберите файл JSON.')}
+    }else if(key==='compare'&&account&&conflict==='revision'){
+      await preview(JSON.stringify(state),'Изменения на этом устройстве',true);
+    }else if(key==='archives'&&account){
+      await archives();
+    }else if(['servercopy','sourcecopy'].includes(key)&&account){
+      await downloadBackup(key,n);
     }else if(key==='previous'&&!account){
       try {
         const raw=localStorage.getItem(DB+':prev');

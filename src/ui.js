@@ -57,12 +57,26 @@ function week(j){
  const start=j*3;
  popup('Неделя '+(j+1)+' · '+TRACK[j][0],`<p>${TRACK[j][1]}</p><div class="stack">${LESSONS.slice(start,start+3).map((l,k)=>button('lesson:'+(start+k),icon(mastered(state.units[start+k])?'check':gate(state,start+k)?'book':'lock')+esc(l.title),'secondary',!gate(state,start+k))).join('')}</div><p class="muted">Уроки открываются после диагностики и зачёта предыдущих тем.</p>${call('resume','К текущему шагу')}`);
 }
+function profileSync(){
+ if(!serverMode)return '<p>В этой версии прогресс остаётся в браузере. Синхронизация и доступ ChatGPT здесь отключены. Сохраните JSON в разделе «Прогресс». Когда появится серверный профиль, в нём можно будет выбрать «Объединить с файлом».</p>';
+ if(account)return `<p id="server-version">${syncLabel()} · Версия ${account.revision}</p>
+  <p>Для переноса старой копии откройте «Управление прогрессом». Перед записью вы сможете сравнить результаты.</p>
+  <div class="row">${button('pull','Проверить обновления')}${button('logout','Выйти')}</div>
+  <h3>Доступ ChatGPT</h3>
+  <p>${location.protocol==='https:'?'Адрес MCP для подключения в ChatGPT · <code>'+esc(location.origin)+'/mcp</code>':'Для подключения нужен доступный ChatGPT сервер с HTTPS.'}</p>
+  <p>После вашего разрешения ChatGPT сможет читать результаты. Доступ можно отозвать в любой момент.</p>
+  ${button('revoke','Отозвать доступ ChatGPT')}`;
+ const fields=cloudMode?`<input name="email" aria-label="Электронная почта" type="email" autocomplete="username" placeholder="Электронная почта" required maxlength="254">
+   <input name="password" aria-label="Пароль" type="password" autocomplete="current-password" placeholder="Пароль" required>`:
+   '<input name="key" aria-label="Ключ аккаунта" autocomplete="current-password" placeholder="Ключ аккаунта" type="password" required maxlength="64">';
+ return `<p>${cloudMode?'На всех устройствах войдите с одной почтой и паролем.':'Ключ для личного сервера выдаёт его владелец.'} Локальная копия останется в этом браузере. Вы сами выбираете, перенести ли её в профиль.</p>
+  <form id="loginForm" class="${cloudMode?'stack':'row'}">${fields}<button class="primary">Войти</button></form>`;
+}
 function profilePage(){
  return `<h1>Профиль</h1><div class="stack"><section class="panel"><h2>Имя в этом браузере</h2>
  <p>Имя видно только на этом устройстве. Оно не попадает в экспорт.</p>
  <form id="displayForm" class="row"><input type="text" aria-label="Имя" name="display" maxlength="28" placeholder="Как к вам обращаться" value="${esc(displayName)}"><button class="secondary">Сохранить имя</button></form>
- <p>${account?'Прогресс хранится на сервере академии. На другом устройстве войдите тем же ключом после появления статуса «На сервере».':'Прогресс хранится в этом браузере. Перед сменой устройства, файла или очисткой данных экспортируйте копию. Восстановление доступно в разделе «Прогресс».'}</p>
+ <p>${account?'Прогресс хранится на сервере академии. Перед сменой устройства дождитесь статуса «На сервере» и войдите в тот же аккаунт.':'Прогресс хранится в этом браузере. Перед сменой устройства, файла или очисткой данных экспортируйте копию. Восстановление доступно в разделе «Прогресс».'}</p>
  <div class="row">${button('go:progress','Управление прогрессом','primary')}${button('export','Скачать копию')}</div></section>
- <section class="panel"><h2>Синхронизация</h2>
- ${!serverMode?'<p>В автономной версии сервер отключён. Для общего аккаунта запустите сервер из комплекта и откройте его адрес. Инструкция в docs/SERVER.md.</p>':account?`<p>${syncLabel()} · Версия ${account.revision}</p><div class="row">${button('pull','Проверить обновления')}${button('logout','Выйти')}</div>`:`<p>Ключ для личного сервера выдаёт его владелец. Вход откроет отдельный профиль. Для переноса локальных результатов сначала скачайте копию, затем импортируйте её в аккаунт.</p><form id="loginForm" class="row"><input name="key" aria-label="Ключ аккаунта" autocomplete="current-password" placeholder="Ключ аккаунта" type="password" required maxlength="64"><button class="primary">Войти</button></form>`}</section></div>`;
+ <section class="panel"><h2>Синхронизация</h2>${profileSync()}</section></div>`;
 }

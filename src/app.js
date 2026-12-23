@@ -47,10 +47,27 @@ document.addEventListener('click',async e=>{
  }
  case 'export':exportState();break;
  case 'retry':push();break;
- case 'pull':await pull();render();break;
+ case 'pull':await pull(true);break;
+ case 'revoke':
+  if(!serverMode||!account||conflict==='session')break;
+  popup('Отозвать доступ ChatGPT?',`<p>ChatGPT потеряет доступ к новым результатам академии. Уже прочитанные сведения могут остаться в чатах.</p>
+    <div class="row">${button('close','Отмена')}${button('confirmRevoke','Отозвать доступ','primary')}</div>`);
+  break;
+ case 'confirmRevoke':{
+  const owner=account;
+  if(!serverMode||!owner||conflict==='session'||b.disabled)break;
+  b.disabled=true;
+  try{
+   await api('mcp/revoke','POST',{});
+   if(owner===account)notice('Доступ ChatGPT к учебным результатам отозван.');
+  }catch(err){if(owner===account)notice(blocked(err)||'Сервер не подтвердил отзыв доступа. Повторите попытку.')}
+  finally{$('#modal').close()}
+  break;
+ }
  case 'logout':
-  if(dirty){notice('Перед выходом сохраните изменения на сервере или экспортируйте копию и обновите страницу.');break}
-  try{await api('logout','POST',{});location.reload()}catch{notice('Выход не подтверждён. Проверьте подключение.')}break;
+  if(!account||transferring||writing||dirty){notice('Перед выходом сохраните изменения на сервере или экспортируйте копию и обновите страницу.');break}
+  if(conflict==='session'){location.reload();break}
+  try{await api('logout','POST',{});location.reload()}catch(err){notice(blocked(err)||'Выход не подтверждён. Проверьте подключение.')}break;
  }
 });
 document.addEventListener('submit',async e=>{
@@ -62,10 +79,21 @@ document.addEventListener('submit',async e=>{
  if(e.target.id==='taskForm'){e.preventDefault();submitTask(e.target.elements.answer.value)}
  if(e.target.id==='loginForm'){
   e.preventDefault();
-  const form=e.target;form.querySelector('button').disabled=true;
-  try{attach(await api('login','POST',{key:form.elements.key.value.trim()}))}
-  catch(err){notice(err===401?'Ключ не подошёл. Проверьте введённые символы.':err===429?'Слишком много попыток. Повторите через минуту.':'Вход не подтверждён. Проверьте адрес сервера и соединение.')}
-  finally{form.reset();form.querySelector('button').disabled=false}
+  const form=e.target,submit=form.querySelector('button');
+  if(!serverMode||account||submit.disabled)return;
+  submit.disabled=true;
+  const credentials=cloudMode?{email:form.elements.email.value.trim(),password:form.elements.password.value}:{key:form.elements.key.value.trim()};
+  try{
+   const result=await api('login','POST',credentials);
+   const previous=JSON.stringify(state);
+   if((frozen||!localOk)&&previous!==JSON.stringify(blank()))browserCopy=previous;
+   const hasProgress=previous!==JSON.stringify(blank());
+   attach(result,hasProgress?'progress':'home');
+   if(hasProgress)notice('Вы вошли в профиль. Чтобы перенести данные, выберите «Из этого браузера» в разделе «Прогресс».');
+  }catch(err){
+   const invalid=cloudMode?'Проверьте почту и пароль.':'Ключ не подошёл. Проверьте введённые символы.';
+   notice(err===401?invalid:err===429?'Слишком много попыток. Повторите через минуту.':'Вход не подтверждён. Проверьте адрес сервера и соединение.');
+  }finally{form.reset();submit.disabled=false}
  }
 });
 document.addEventListener('input',e=>{
