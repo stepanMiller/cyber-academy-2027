@@ -4,6 +4,8 @@ node_modules/
 *.sqlite*
 *.bak
 progress*.json
+servercopy-*.json
+sourcecopy-*.json
 .vercel/
 dist/
 private/

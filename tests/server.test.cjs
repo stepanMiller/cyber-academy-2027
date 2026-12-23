@@ -166,6 +166,11 @@ test('disk snapshot restores account state and excludes session records and clea
   const archived = JSON.stringify({ ...blank(), diag: [4, 3], hours: 10 });
   db.prepare("UPDATE accounts SET revision=9, state=? WHERE id=?").run(archived, id);
   db.prepare("INSERT INTO sessions(hash,account,expires) VALUES (?,?,?)").run('fake', id, Date.now() + 60000);
+  db.prepare('INSERT INTO upstream VALUES (?,?)').run('fake', 'fake-supabase-pair');
+  db.prepare('INSERT INTO grants(id,account,audience,client,sealed,deadline) VALUES (?,?,?,?,?,?)')
+    .run('grant', id, 'test', 'fixture', 'fake-mcp-pair', Date.now()+90000);
+  db.prepare('INSERT INTO used_refresh VALUES (?,?)').run('spent', 'grant');
+  db.prepare('INSERT INTO archives VALUES (?,?,?,?,?)').run(id, 0, Date.now(), null, archived);
   const image = path.join(dir, 'image.sqlite');
   await snapshot(db, image);
   await assert.rejects(() => snapshot(db, image), { code: 'EEXIST' });
@@ -180,7 +185,11 @@ test('disk snapshot restores account state and excludes session records and clea
   assert.equal(row.revision, 9);
   assert.equal(row.state, archived);
   assert.equal(restored.prepare('SELECT count(*) AS n FROM sessions').get().n, 0);
-  assert.equal(fs.readFileSync(image).includes(key), false);
+  for (const table of ['used_refresh','upstream','grants'])
+    assert.equal(restored.prepare('SELECT count(*) AS n FROM ' + table).get().n, 0);
+  assert.equal(restored.prepare('SELECT source FROM archives').get().source, archived);
+  for (const secret of [key, 'fake-supabase-pair', 'fake-mcp-pair'])
+    assert.equal(fs.readFileSync(image).includes(secret), false);
   restored.close();
 });
 
