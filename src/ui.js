@@ -63,13 +63,13 @@ function profileSync(){
   <p>Для переноса старой копии откройте «Управление прогрессом». Перед записью вы сможете сравнить результаты.</p>
   <div class="row">${button('pull','Проверить обновления')}${button('logout','Выйти')}</div>
   <h3>Доступ ChatGPT</h3>
-  <p>${location.protocol==='https:'?'Адрес MCP для подключения в ChatGPT · <code>'+esc(location.origin)+'/mcp</code>':'Для подключения нужен доступный ChatGPT сервер с HTTPS.'}</p>
+  <p>${location.protocol==='https:'?'Адрес MCP для подключения в ChatGPT · <code>'+esc(hosted?remoteURL:location.origin)+'/mcp</code>':'Для подключения нужен доступный ChatGPT сервер с HTTPS.'}</p>
   <p>После вашего разрешения ChatGPT сможет читать результаты. Доступ можно отозвать в любой момент.</p>
   ${button('revoke','Отозвать доступ ChatGPT')}`;
  const fields=cloudMode?`<input name="email" aria-label="Электронная почта" type="email" autocomplete="username" placeholder="Электронная почта" required maxlength="254">
    <input name="password" aria-label="Пароль" type="password" autocomplete="current-password" placeholder="Пароль" required>`:
    '<input name="key" aria-label="Ключ аккаунта" autocomplete="current-password" placeholder="Ключ аккаунта" type="password" required maxlength="64">';
- return `<p>${cloudMode?'На всех устройствах войдите с одной почтой и паролем.':'Ключ для личного сервера выдаёт его владелец.'} Локальная копия останется в этом браузере. Вы сами выбираете, перенести ли её в профиль.</p>
+ return `<p>${cloudMode?'Войдите с почтой и паролем Академии. На всех устройствах используйте один аккаунт.':'Ключ для личного сервера выдаёт его владелец.'} Локальная копия останется в этом браузере. Вы сами выбираете, перенести ли её в профиль.</p>
   <form id="loginForm" class="${cloudMode?'stack':'row'}">${fields}<button class="primary">Войти</button></form>`;
 }
 function profilePage(){

@@ -40,7 +40,7 @@ test('release: a single CSP-pinned script and no external executable or style de
   const rules = policy.split(';').map(s => s.trim());
   for (const expected of [
     "default-src 'none'", "script-src 'sha256-" + digest(script) + "'",
-    "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "object-src 'none'"
+    "connect-src 'self' https://udgmhccvfntfvmtvumhy.supabase.co", "base-uri 'none'", "form-action 'none'", "object-src 'none'"
   ]) assert.ok(rules.includes(expected), 'Expected CSP directive: ' + expected);
   assert.equal(rules.filter(s=>s.startsWith('script-src ')).length, 1);
   assert.equal((html.match(/<script\b/gi)||[]).length,1);

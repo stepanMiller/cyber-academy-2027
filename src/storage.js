@@ -1,6 +1,46 @@
 const $=q=>document.querySelector(q);
 const DB='cyber-academy:v1', backend=$('meta[name="academy-server"]').content;
-const cloudMode=backend==='supabase', serverMode=cloudMode||backend==='1';
+const remoteURL='https://udgmhccvfntfvmtvumhy.supabase.co/functions/v1/academy';
+const hosted=typeof location==='object'&&location.origin==='https://stepanmiller.github.io'&&location.pathname.startsWith('/cyber-academy-2027/')&&backend==='0';
+const cloudMode=backend==='supabase'||hosted, serverMode=cloudMode||backend==='1';
+const SESSION_DB='cyber-academy:session:v1';
+let remoteTokens=null,remoteRotation=null;
+if(hosted)try{remoteTokens=JSON.parse(sessionStorage.getItem(SESSION_DB))}catch{}
+function sessionUpdate(t){
+ remoteTokens=t?{id:t.id,access_token:t.access_token,refresh_token:t.refresh_token,expires:t.expires}:null;
+ try{if(t)sessionStorage.setItem(SESSION_DB,JSON.stringify(remoteTokens));else sessionStorage.removeItem(SESSION_DB)}catch{}
+}
+async function edgeApi(path,method,body){
+ async function request(url,verb,data,token){
+  const headers={'Content-Type':'application/json','X-Academy':'1'};
+  if(token)headers.Authorization='Bearer '+token;
+  if(account)headers['X-Academy-Profile']=account.id;
+  const r=await fetch(remoteURL+'/api/'+url,{method:verb,headers,body:data&&JSON.stringify(data),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(!r.ok)throw r.status;
+  return r.json();
+ }
+ if(path==='login'){
+  const t=await request(path,method,body);
+  readProfile(t);sessionUpdate(t);
+  return {id:t.id,revision:t.revision,state:t.state};
+ }
+ if(!remoteTokens||account&&account.id!==remoteTokens.id)throw 401;
+ try{
+  if(!remoteTokens.expires||remoteTokens.expires*1000<Date.now()+60000){
+   if(!remoteRotation){
+    const before=remoteTokens;
+    remoteRotation=request('refresh','POST',{refresh_token:before.refresh_token}).then(t=>{
+     if(before!==remoteTokens||t.id!==before.id)throw 401;
+     sessionUpdate(t);
+    }).finally(()=>{remoteRotation=null});
+   }
+   await remoteRotation;
+  }
+  const result=await request(path,method,body,remoteTokens.access_token);
+  if(path==='logout')sessionUpdate(null);
+  return result;
+ }catch(err){if(err===401)sessionUpdate(null);throw err}
+}
 let state=blank(), account=null, epoch=0, dirty=false, writing=false, conflict=false, localOk=true, frozen=false;
 const dayKey=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const notice=(s='')=>{$('#notice').textContent=s};
@@ -38,6 +78,7 @@ function downloadCopy(data,name){
 }
 function exportState(){downloadCopy(state,'progress')}
 async function api(path,method='GET',body){
+ if(hosted)return edgeApi(path,method,body);
  const headers={'Content-Type':'application/json','X-Academy':'1'};
  if(account)headers['X-Academy-Profile']=account.id;
  const r=await fetch('/api/'+path,{method,headers,credentials:'same-origin',cache:'no-store',redirect:'error',body:body&&JSON.stringify(body),signal:AbortSignal.timeout(15000)});

@@ -11,7 +11,7 @@ const html=`<!doctype html>
 <meta name="academy-server" content="0">
 <meta name="theme-color" content="#080f1c">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://udgmhccvfntfvmtvumhy.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Cyber Academy 2027</title>
 <style>${css}</style></head><body>
 <noscript>Для запуска академии включите JavaScript.</noscript>

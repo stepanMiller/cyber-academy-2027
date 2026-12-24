@@ -3,7 +3,7 @@
 <meta name="academy-server" content="0">
 <meta name="theme-color" content="#080f1c">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCFTbi2y3gmOTPvHW/s5W0t6HlaKC8amz824sw88cjA='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gcPkgXzFUCNaAiujZ7xuTtg6Dzqng+w9ZQnz+U/Z3IU='; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://udgmhccvfntfvmtvumhy.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Cyber Academy 2027</title>
 <style>:root{--bg:#080f1c;--panel:#101c2e;--line:#26354a;--text:#edf4ff;--muted:#9baec5;--accent:#49e3cd;--rail:248px;color-scheme:dark;font:16px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text)}
 *{box-sizing:border-box}
@@ -2314,7 +2314,47 @@ const Labs = (() => {
 ;
 const $=q=>document.querySelector(q);
 const DB='cyber-academy:v1', backend=$('meta[name="academy-server"]').content;
-const cloudMode=backend==='supabase', serverMode=cloudMode||backend==='1';
+const remoteURL='https://udgmhccvfntfvmtvumhy.supabase.co/functions/v1/academy';
+const hosted=typeof location==='object'&&location.origin==='https://stepanmiller.github.io'&&location.pathname.startsWith('/cyber-academy-2027/')&&backend==='0';
+const cloudMode=backend==='supabase'||hosted, serverMode=cloudMode||backend==='1';
+const SESSION_DB='cyber-academy:session:v1';
+let remoteTokens=null,remoteRotation=null;
+if(hosted)try{remoteTokens=JSON.parse(sessionStorage.getItem(SESSION_DB))}catch{}
+function sessionUpdate(t){
+ remoteTokens=t?{id:t.id,access_token:t.access_token,refresh_token:t.refresh_token,expires:t.expires}:null;
+ try{if(t)sessionStorage.setItem(SESSION_DB,JSON.stringify(remoteTokens));else sessionStorage.removeItem(SESSION_DB)}catch{}
+}
+async function edgeApi(path,method,body){
+ async function request(url,verb,data,token){
+  const headers={'Content-Type':'application/json','X-Academy':'1'};
+  if(token)headers.Authorization='Bearer '+token;
+  if(account)headers['X-Academy-Profile']=account.id;
+  const r=await fetch(remoteURL+'/api/'+url,{method:verb,headers,body:data&&JSON.stringify(data),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(!r.ok)throw r.status;
+  return r.json();
+ }
+ if(path==='login'){
+  const t=await request(path,method,body);
+  readProfile(t);sessionUpdate(t);
+  return {id:t.id,revision:t.revision,state:t.state};
+ }
+ if(!remoteTokens||account&&account.id!==remoteTokens.id)throw 401;
+ try{
+  if(!remoteTokens.expires||remoteTokens.expires*1000<Date.now()+60000){
+   if(!remoteRotation){
+    const before=remoteTokens;
+    remoteRotation=request('refresh','POST',{refresh_token:before.refresh_token}).then(t=>{
+     if(before!==remoteTokens||t.id!==before.id)throw 401;
+     sessionUpdate(t);
+    }).finally(()=>{remoteRotation=null});
+   }
+   await remoteRotation;
+  }
+  const result=await request(path,method,body,remoteTokens.access_token);
+  if(path==='logout')sessionUpdate(null);
+  return result;
+ }catch(err){if(err===401)sessionUpdate(null);throw err}
+}
 let state=blank(), account=null, epoch=0, dirty=false, writing=false, conflict=false, localOk=true, frozen=false;
 const dayKey=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const notice=(s='')=>{$('#notice').textContent=s};
@@ -2352,6 +2392,7 @@ function downloadCopy(data,name){
 }
 function exportState(){downloadCopy(state,'progress')}
 async function api(path,method='GET',body){
+ if(hosted)return edgeApi(path,method,body);
  const headers={'Content-Type':'application/json','X-Academy':'1'};
  if(account)headers['X-Academy-Profile']=account.id;
  const r=await fetch('/api/'+path,{method,headers,credentials:'same-origin',cache:'no-store',redirect:'error',body:body&&JSON.stringify(body),signal:AbortSignal.timeout(15000)});
@@ -2549,13 +2590,13 @@ function profileSync(){
   <p>Для переноса старой копии откройте «Управление прогрессом». Перед записью вы сможете сравнить результаты.</p>
   <div class="row">${button('pull','Проверить обновления')}${button('logout','Выйти')}</div>
   <h3>Доступ ChatGPT</h3>
-  <p>${location.protocol==='https:'?'Адрес MCP для подключения в ChatGPT · <code>'+esc(location.origin)+'/mcp</code>':'Для подключения нужен доступный ChatGPT сервер с HTTPS.'}</p>
+  <p>${location.protocol==='https:'?'Адрес MCP для подключения в ChatGPT · <code>'+esc(hosted?remoteURL:location.origin)+'/mcp</code>':'Для подключения нужен доступный ChatGPT сервер с HTTPS.'}</p>
   <p>После вашего разрешения ChatGPT сможет читать результаты. Доступ можно отозвать в любой момент.</p>
   ${button('revoke','Отозвать доступ ChatGPT')}`;
  const fields=cloudMode?`<input name="email" aria-label="Электронная почта" type="email" autocomplete="username" placeholder="Электронная почта" required maxlength="254">
    <input name="password" aria-label="Пароль" type="password" autocomplete="current-password" placeholder="Пароль" required>`:
    '<input name="key" aria-label="Ключ аккаунта" autocomplete="current-password" placeholder="Ключ аккаунта" type="password" required maxlength="64">';
- return `<p>${cloudMode?'На всех устройствах войдите с одной почтой и паролем.':'Ключ для личного сервера выдаёт его владелец.'} Локальная копия останется в этом браузере. Вы сами выбираете, перенести ли её в профиль.</p>
+ return `<p>${cloudMode?'Войдите с почтой и паролем Академии. На всех устройствах используйте один аккаунт.':'Ключ для личного сервера выдаёт его владелец.'} Локальная копия останется в этом браузере. Вы сами выбираете, перенести ли её в профиль.</p>
   <form id="loginForm" class="${cloudMode?'stack':'row'}">${fields}<button class="primary">Войти</button></form>`;
 }
 function profilePage(){
