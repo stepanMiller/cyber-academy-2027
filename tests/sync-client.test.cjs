@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const {blank,validate}=require('../src/engine.js');
-const files=['content','engine','merge','art','labs','storage','ui','record','guides','learn','app'];
+const files=['content','year','quarter1','quarter2','quarter3','quarter4','engine','merge','art','labs','storage','ui','record','guides','learn','examples','seminars','annual','app'];
 const app=new vm.Script("'use strict';const DEFAULT_NAME='', GUIDES=[];\n"+files.map(f=>
  fs.readFileSync(path.join(__dirname,'../src/'+f+'.js'),'utf8')).join('\n;\n'));
 const DB='cyber-academy:v1';
@@ -87,7 +87,7 @@ async function boot(backend,old=null,mode='supabase'){
   static revokeObjectURL(){}
  }
  const localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
- const context=vm.createContext({document,window,localStorage,fetch:backend.fetch,URL:FileURL,Blob,TextEncoder,AbortSignal,
+ const context=vm.createContext({document,window,localStorage,fetch:backend.fetch,URL:FileURL,Blob,crypto,TextEncoder,AbortSignal,
   setTimeout:fn=>fn(),clearTimeout(){},location:{reload:()=>{}}},{codeGeneration:{strings:false,wasm:false}});
  await app.runInContext(context,{timeout:3000});
  const run=script=>vm.runInContext(script,context);
@@ -340,4 +340,26 @@ test('после временной ошибки 503 изменения дост
  await a.window.fire('online');
  assert.equal(a.run('dirty'),false);
  assert.equal(api.profile.state.hours,4);
+});
+
+test('2.0 · два устройства, локальная диагностика, устная точка и конфликт практикумов',async()=>{
+ const Y=require('../src/year.js');
+ const old=blank();old.diag=[0,1,3,2,0,2];old.errors=[{i:3,key:'diag',t:80}];old.days=['2026-12-22'];
+ old.units.slice(0,3).forEach(u=>Object.assign(u,{step:4,lab:true,task:true,quiz:true,due:9000000000000,attempts:[1,1,0]}));
+ const api=fixture(old),a=await boot(api),b=await boot(api);
+ await a.login();await b.login();
+ assert.equal(api.profile.revision,0);
+ a.run("YearView.handle('mentor','0');AcademyYear.act(state,'session',0,3);save(false)");
+ await tick();await b.timer();
+ assert.equal(Y.report(b.snapshot()).teacher.lastSessions[0].channel,'voice');
+ assert.equal(Y.report(b.snapshot()).weeksCompleted,0);
+ b.run("AcademyYear.act(state,'lab',0,[0,2,1]);save(true)");
+ await tick();a.run("AcademyYear.act(state,'mode',0,2);save(false)");await tick();
+ assert.equal(a.run('conflict'),'revision');
+ await a.click('go:progress');await a.record('compare');await a.action('apply');await tick();await b.timer();
+ assert.deepEqual(b.snapshot(),api.profile.state);
+ const merged=Y.read(b.snapshot());assert.equal(merged.mode,2);assert.equal(merged.work[0].lab,true);
+ assert.deepEqual(api.profile.state.diag,old.diag);assert.deepEqual(api.profile.state.errors,old.errors);
+ assert.ok(api.profile.state.days.includes(old.days[0]));assert.deepEqual(api.profile.state.units,old.units);
+ assert.equal(api.archives.size,1);
 });

@@ -1,4 +1,5 @@
 'use strict';
+const { retains } = require('./src/year.js');
 const { validate } = require('./src/engine.js');
 
 function install(db) {
@@ -89,7 +90,12 @@ function createProfiles(db, cloud, clock, fail) {
       if (Buffer.byteLength(JSON.stringify(copy)) >= 900000) fail(413);
       try { validate(copy); } catch { fail(400); }
     }
+    if (source && !retains(source,state)) fail(409);
     if (cloud) {
+      if (revision) {
+        const current = await read(ctx);
+        if (current.revision !== revision || !retains(current.state,state)) fail(409);
+      }
       const r = await rpc(ctx, 'academy_write', { p_revision: revision, p_state: state, p_source: source ?? null });
       if (r?.conflict === true) fail(409);
       if (r?.revision !== revision + 1) fail(502);
@@ -98,7 +104,7 @@ function createProfiles(db, cloud, clock, fail) {
       try {
         authorize(ctx);
         const old = local.get(id);
-        if (old.revision !== revision) fail(409);
+        if (old.revision !== revision || !retains(JSON.parse(old.state),state)) fail(409);
         if (source) db.prepare('INSERT INTO archives VALUES (?,?,?,?,?)')
           .run(id, revision, clock(), old.state, JSON.stringify(source));
         db.prepare('UPDATE accounts SET revision=revision+1,state=?,modified=? WHERE id=?')

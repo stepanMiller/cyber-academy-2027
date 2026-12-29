@@ -72,6 +72,7 @@ const AcademyMerge=(()=>{
   else if(b.hours!==6&&a.hours!==b.hours)warnings.push('Расписание различается. Выбрано число часов на этом устройстве.');
   state.diag=answers(a.diag,b.diag,'Диагностика');
   state.draft=answers(liveDraft(a,b),liveDraft(b,a),'Экзамен');
+  if(a.year||b.year)state.year=AcademyYear.merge(a.year,b.year,warnings);
   state.days=limit([...new Set([...a.days,...b.days])].sort(),5000,'Дни обучения');
   state.errors=limit(history(a.errors,b.errors,errorId),500,'Ошибки');
   state.exams=limit(history(a.exams,b.exams,examId),200,'Экзамены');

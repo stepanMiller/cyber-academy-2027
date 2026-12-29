@@ -108,7 +108,7 @@ test('invalid methods, profile selection, extra keys and out-of-range values nev
     call('save_progress'), call('constructor'), call('__proto__'), call(keys[0], null),
     call(keys[0], []), call(keys[1], { lesson_index: 12 }), call(keys[1], { lesson_index: -1 }),
     call(keys[1], { lesson_index: '0' }), call(keys[2], { limit: 0 }), call(keys[2], { limit: 26 }),
-    call(keys[3], { offset: 2.2 }), call(keys[3], { offset: 501 }), call(keys[0], JSON.parse('{"__proto__":1}')),
+    call(keys[3], { offset: 2.2 }), call(keys[3], { offset: 40001 }), call(keys[0], JSON.parse('{"__proto__":1}')),
     ...keys.map(k => call(k, { user_id: 1 }))
   ]) assert.equal((await dispatch(m, load)).error.code, -32602);
   assert.equal(reads, 0);
@@ -184,7 +184,7 @@ test('exam scoring follows engine thresholds, pages are newest first, drafts nev
     assert.deepEqual(items[0].blocks.map(b => b.title), Array.from(TRACK.slice(0, 4), x => x[0]));
     assert.ok(!('a' in items[0]));
   }
-  assert.equal((await readTool(s, 'get_next_lesson')).action, 'published_lessons_complete');
+  assert.equal((await readTool(s, 'get_next_lesson')).action, 'week');
   assert.equal((await readTool(s, 'get_exam_results', { limit: 1 })).nextOffset, 1);
   const last = await readTool(s, 'get_exam_results', { offset: 3, limit: 1 });
   assert.equal(last.nextOffset, null);

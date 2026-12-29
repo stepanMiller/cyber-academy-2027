@@ -2,7 +2,7 @@
 function progressPage(){ return RecordViews.progress(); }
 function dictPage(){ return RecordViews.library(); }
 function mapPage(){ return RecordViews.skills(); }
-function roadmapPage(){ return RecordViews.roadmap(); }
+function roadmapPage(){ return YearView.roadmap(); }
 
 const RecordViews = (() => {
   const date = t => new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'});
@@ -40,7 +40,7 @@ const RecordViews = (() => {
   function workload(){
     const hours=state.hours;
     return `<div class="rec-options" role="group" aria-label="Часов в неделю">${[4,6,10].map(n=>ctl('load-'+n,n+' ч','aria-pressed="'+(n===hours)+'"')).join('')}</div>
-      <p>При таком темпе 72 часа подготовки займут около ${Math.ceil(72/hours)} нед. За 48 недель можно выделить ${hours*48} ч.</p>
+      <p>При таком темпе за 48 недель можно выделить ${hours*48} ч.</p>${YearView.shortPlan(AcademyYear.read(state))}
       <p class="muted rec-small">Базовый план рассчитан на 288 часов. Время включает самостоятельную практику. Переход зависит от навыков.</p>`;
   }
   function repeats(){
@@ -82,12 +82,12 @@ const RecordViews = (() => {
   function progress(){
     calendar=todayMonth();
     const completed=state.diag.length===DIAG.length;
-    return `<div class="record stack">${headline('Прогресс','Завершено уроков · '+count(state)+' из 12. Дней с занятиями · '+new Set(state.days).size+'.')}
+    return `<div class="record stack">${headline('Прогресс','Завершено базовых уроков · '+count(state)+' из 12. Дней с занятиями · '+new Set(state.days).size+'.')}
       <div class="rec-grid">
         <section class="panel">${label('calendar','Активность')}<div id="rec-calendar">${monthGrid()}</div></section>
         <section class="panel">${label('clock','Нагрузка в неделю')}<div id="rec-load" aria-live="polite">${workload()}</div>${button('go:track','Посмотреть программу','ghost')}</section>
       </div>
-      ${sessionInfo()}${repeats()}
+      ${sessionInfo()}${YearView.progress()}${repeats()}
       <div class="rec-grid rec-top">
        <section class="panel">${label('exam','Результаты')}
         <p>Диагностика · ${completed?tested(state.diag,DIAG)+' из '+DIAG.length+' верно':'ответов '+state.diag.length+' из '+DIAG.length}</p>
@@ -144,7 +144,7 @@ const RecordViews = (() => {
        </section>
        <section class="panel">${label('book','Материалы уроков')}<p class="muted rec-small">Внешние источники открываются в отдельной вкладке при наличии интернета.</p>
         ${refs.map(({l,i})=>`<div class="rec-reference"><small>${pad(i+1)} · ${esc(l.title)}</small>${link(l.source)}</div>`).join('')}
-       </section></div>`;
+       </section></div>${YearView.terms(q)}`;
   }
   function library(){
     return `<div class="record">${headline('Библиотека','Технический английский и материалы к занятиям. Откройте термин, чтобы увидеть определение.')}
@@ -173,43 +173,7 @@ const RecordViews = (() => {
         ${state.diag.length!==DIAG.length?button('go:diag','К диагностике','primary'):n<12?button('lesson:'+n,'К уроку','primary'):button('go:exam','К экзаменам','primary')}</div>
       ${TRACK.slice(0,4).map(([title,,symbol],week)=>`<section class="panel">${label(symbol,pad(week+1)+' · '+title)}
         <div class="rec-path">${items(week).map(skill).join('')}</div></section>`).join('')}
-      <section class="panel">${label('layers','Дальнейшие зависимости')}
-        <p>Права → процессы и группы → редакторы и SSH.</p>
-        <p>Ресурсы и адреса → виртуальные машины → адаптеры и снимки → Vagrant и контейнеры.</p>
-        <p>Обе ветви и маршрутизация → сегментация → диагностика → внутренний практический экзамен.</p>
-        ${button('go:track','План следующих модулей','ghost')}</section></div>`;
-  }
-
-  const products=['Схема передачи кадра и расчёт ресурсов','Расчёт подсети и выбор следующего узла','Поиск точки отказа при загрузке сайта','Копия журнала с нужными правами и первый контроль','Проверка группы, процесса и установленного пакета','Две проверенные правки и решение при смене ключа SSH','Описание ВМ с подтверждением изоляции','Схема виртуальной сети и восстановление снимка','Сравнение изоляции процессов и виртуальных машин','Матрица разрешённых направлений и проверка запретов','Отчёт о сбое и результате повторной проверки','Четыре практические станции и повтор слабых тем'];
-  function weekRow([name,desc],i){
-    const live=i<4, ids=items(i), done=live?ids.filter(k=>mastered(state.units[k])).length:0;
-    return `<details class="rec-week" ${live&&i===Math.min(3,Math.floor(count(state)/3))?'open':''}>
-      <summary><span class="rec-num">${pad(i+1)}</span><span><strong>${name}</strong><small>${desc}</small></span>
-        <span class="${live?'teal':'muted'}">${live?done+' / 3':'В плане'}</span></summary>
-      <div class="rec-week-body"><p>Результат недели · ${products[i]}.</p>
-        ${live?ids.map(k=>`<div class="rec-split">${gate(state,k)?button('lesson:'+k,esc(LESSONS[k].title),'ghost'):`<span class="muted">${esc(LESSONS[k].title)}</span>`}
-          ${mastered(state.units[k])?icon('check',18):gate(state,k)?icon('right',16):icon('lock',16)}</div>`).join(''):'<p class="muted">Материалы и проверка запланированы.</p>'}
-      </div></details>`;
-  }
-  function roadmap(){
-    const stages=[
-      ['Foundation','Компьютер, сети, Linux, виртуализация и диагностика. Выпущены недели 1–4.'],
-      ['Infrastructure Security','Python, Bash, API, криптография, IAM, Wireshark, Docker, Kubernetes, облака, Wazuh, OpenSearch и Keycloak. При поступлении сопоставьте практику с заданиями МГТУ.'],
-      ['Blue Team & SOC','Работа с SIEM, журналами и MITRE ATT&CK. Расследование синтетического инцидента и проверка восстановления.'],
-      ['AI Security & Professional Practice','OWASP, ИИ-агенты, RAG и MCP. Полномочия и защита данных, GRC, российские нормы и итоговый проект.']
-    ];
-    return `<div class="record stack">${headline('Программа обучения','48 учебных недель · 288 часов при базовой нагрузке. В каждый этап входит технический английский.')}
-      <div class="row">${button('guide:0','Читать план 48 недель','secondary')}${button('guide:1','Требования МГТУ и матрица навыков','secondary')}</div>
-      <section class="panel">${label('book','BMSTU Foundation Track')}
-        <p>12 учебных недель · 72 часа. Ваш темп ${state.hours} ч в неделю. Если тема ещё вызывает трудности, вернитесь к ней до перехода дальше.</p>
-        <p class="muted rec-small">Сейчас доступны четыре модуля по три урока. Отдельный BMSTU Readiness Exam запланирован на 12-ю неделю. Это внутренняя оценка готовности.</p>
-        ${TRACK.map(weekRow).join('')}
-        <div class="row rec-bottom">${button('go:map','Карта навыков','secondary')}${button('go:progress','Настроить нагрузку','ghost')}</div></section>
-      <section class="panel">${label('layers','Четыре этапа на год')}
-        ${stages.map(([name,desc],i)=>`<div class="rec-stage"><small>Недели ${i*12+1}–${(i+1)*12} · ${i?'В плане':'Частично доступно'}</small><h3>${name}</h3><p>${desc}</p></div>`).join('')}
-        <p class="muted rec-small">Экзамены следующих кварталов, Virtualization Lab, SOC Simulator и AI Security Lab запланированы. Официальные условия уточняйте на сайте вуза.</p>
-        ${link(['МГТУ · Безопасность информационной инфраструктуры','https://ib.bmstu.ru/courses/informacionnaya-bezopasnost/bezopasnost-inform-infrastruct/'])}
-      </section></div>`;
+      ${YearView.annualSkills()}</div>`;
   }
 
   function say(message){
@@ -217,7 +181,8 @@ const RecordViews = (() => {
     if(area)area.textContent=message;
   }
   function comparison(before,after){
-    return `<div class="rec-split">Пройдено уроков <b>${count(before)} → ${count(after)}</b></div>
+    return `<div class="rec-split">Зачтено недель <b>${AcademyYear.report(before).weeksCompleted} → ${AcademyYear.report(after).weeksCompleted}</b></div>
+      <div class="rec-split">Базовых уроков <b>${count(before)} → ${count(after)}</b></div>
       <div class="rec-split">Попыток контроля <b>${before.exams.length} → ${after.exams.length}</b></div>
       <div class="rec-split">Ответов диагностики <b>${before.diag.length} → ${after.diag.length}</b></div>`;
   }
@@ -375,5 +340,5 @@ const RecordViews = (() => {
     }else if(key==='errors')document.querySelector('#rec-errors').innerHTML=errorRows(Number(n));
     else if(key==='scores')document.querySelector('#rec-scores').innerHTML=exams(Number(n));
   });
-  return {progress,library,skills,roadmap};
+  return {progress,library,skills};
 })();

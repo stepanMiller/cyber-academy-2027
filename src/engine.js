@@ -75,6 +75,7 @@ function validate(s){
   ok((!u.task||u.lab&&u.attempts[0])&&(!u.quiz||u.task&&u.attempts[1])&&(!u.extra||u.quiz&&u.attempts[2])&&(!u.seen||u.attempts[0])&&(!u.step||gate(s,i))&&(!u.lab||gate(s,i))&&(u.step<2||u.lab)&&(u.step<3||u.task)&&((u.step!==4&&!u.due)||mastered(u))&&(!mastered(u)||u.due));
  }
  ok((!s.draft.length&&!s.exams.length||count(s)===12)&&(s.index===0||gate(s,s.index)));
+ if(s.year!==undefined)(typeof AcademyYear==='object'?AcademyYear:require('./year.js')).read(s);
  ok(new TextEncoder().encode(JSON.stringify(s)).length<900000);
  return s;
 }

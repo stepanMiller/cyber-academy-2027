@@ -1,8 +1,10 @@
 const fs=require('node:fs'),crypto=require('node:crypto');
 const read=f=>fs.readFileSync('src/'+f,'utf8').trim().replace(/\r\n/g,'\n');
-const css=['app.css','labs.css','record.css','guides.css'].map(read).join('\n');
+fs.writeFileSync('supabase/edge.mjs',require('./supabase/build.cjs'));
+fs.writeFileSync('CURRICULUM.md',require('./course-map.cjs'));
+const css=['app.css','labs.css','record.css','guides.css','annual.css'].map(read).join('\n');
 const documents=['CURRICULUM.md','docs/BMSTU.md','docs/LAB_SETUP.md','docs/SOURCES.md'].map(f=>fs.readFileSync(f,'utf8').replace(/\r\n/g,'\n').trim());
-const js="'use strict';\nconst GUIDES="+JSON.stringify(documents)+";\nconst DEFAULT_NAME="+JSON.stringify(process.env.ACADEMY_NAME||'')+";\n"+['content.js','engine.js','merge.js','art.js','labs.js','storage.js','ui.js','record.js','guides.js','learn.js','app.js'].map(read).join('\n;\n');
+const js="'use strict';\nconst GUIDES="+JSON.stringify(documents)+";\nconst DEFAULT_NAME="+JSON.stringify(process.env.ACADEMY_NAME||'')+";\n"+['content.js','year.js','quarter1.js','quarter2.js','quarter3.js','quarter4.js','engine.js','merge.js','art.js','labs.js','storage.js','ui.js','record.js','guides.js','learn.js','examples.js','seminars.js','annual.js','app.js'].map(read).join('\n;\n');
 if(/<\/script/i.test(js))throw Error('Unexpected closing tag');
 const hash=crypto.createHash('sha256').update(js).digest('base64');
 fs.mkdirSync('dist',{recursive:true});

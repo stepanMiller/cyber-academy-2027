@@ -1,11 +1,12 @@
+import AcademyYear from '../src/year.js';
 // Portable, stateless JSON-RPC handler. The HTTP layer authenticates each request
 // and supplies an account-bound reader. No tool accepts an account identifier.
 const modern = '2026-07-28';
 const legacy = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const versions = [modern, ...legacy];
 const prefix = 'io.modelcontextprotocol/';
-const serverInfo = { name: 'cyber-academy-2027', version: '1.1.0' };
-const instructions = 'Читайте только результаты текущего ученика. Это внутренняя проверка на учебных моделях. Если hasProfile=false, попросите ученика синхронизировать профиль в академии.';
+const serverInfo = { name: 'cyber-academy-2027', version: '2.0.0' };
+const instructions = 'Читайте только результаты текущего ученика. Начинайте с get_progress и get_next_lesson, сверяйте revision. Поля completed и total относятся к 12 базовым урокам. В year хранится маршрут из 48 недель. Используйте teacher для связи устного и письменного занятий. Голос и переписка не дают зачётов. Отличайте репетицию от самостоятельной проверки. Если hasProfile=false, попросите ученика синхронизировать профиль в академии.';
 
 // Published lessons only. Tests check this projection against content.js,
 // engine.js and record.js, without shipping the exercise bank to the server.
@@ -65,18 +66,20 @@ function reviewQueue(s, now) {
 }
 
 function progress(s, args, now) {
-  const answered = s.diag.length, total = diagnostic.length;
+  const answered = s.diag.length, total = diagnostic.length, y = AcademyYear.read(s);
   return {
+    year: AcademyYear.report(s,y,now),
+    diagnosticTopics: answered===total ? [0,2,3,7,8,9].map((n,j)=>({...lesson(n),correct:s.diag[j]===diagnostic[j]})) : [],
     completed: count(s), total: lessons.length, activeDays: new Set(s.days).size, hoursPerWeek: s.hours,
     diagnostic: { answered, total, correct: answered === total ? s.diag.filter((x, i) => x === diagnostic[i]).length : null },
     examAttempts: s.exams.length, latestExamPassed: s.exams.length ? exam(s.exams.at(-1)).passed : null,
-    reviewsDue: reviewQueue(s, now).filter(item => item.ready).length
+    reviewsDue: AcademyYear.loadPlan(s,y,now).due
   };
 }
 
 function lessonResults(s, { lesson_index: index }) {
   const selected = index === undefined ? lessons.keys() : [index];
-  return { lessons: Array.from(selected, i => {
+  return { ...(index===undefined?{activities:annualResults(s,false)}:{}), lessons: Array.from(selected, i => {
     const u = s.units[i];
     return {
       ...lesson(i), stage: stage(s, i), mastered: mastered(u), mode: mode(u),
@@ -87,8 +90,19 @@ function lessonResults(s, { lesson_index: index }) {
   }) };
 }
 
+function annualResults(s,skills){
+  const y=AcademyYear.read(s);
+  return AcademyYear.weeks.map((w,i)=>{
+    const u=y.work[i], mastered=AcademyYear.complete(u);
+    const status=mastered?'mastered':!AcademyYear.canWeek(s,y,i)?'locked':u.task?'quiz':u.lab?'task':'lab';
+    return {week:i+1,module:w.module+1,title:w.title,stage:status,mastered,...(skills?
+      {skill:w.skill,requires:w.needs}:
+      {lab:u.lab,task:u.task,quiz:u.quiz,mistakes:u.miss,product:w.product,practice:['pending','rehearsal','self_tested'][u.proof]})};
+  });
+}
 function skillMap(s) {
-  return { skills: s.units.map((u, i) => ({
+  const y=AcademyYear.read(s);
+  return { annualSkills:annualResults(s,true), projectGoals:AcademyYear.goals.map((goal,i)=>({goal,selfReported:y.goals[i]})), skills: s.units.map((u, i) => ({
     ...lesson(i), skill: lessons[i][1], stage: stage(s, i), mastered: mastered(u), mode: mode(u)
   })) };
 }
@@ -104,32 +118,48 @@ function mistake({ i, key, t }) {
   return { ...lesson(i), stage: key, occurredAt: date(t) };
 }
 
-function nextLesson(s, args, now) {
-  if (s.diag.length < diagnostic.length) return { action: 'diagnostic', answered: s.diag.length };
-  const i = s.units.findIndex(u => !mastered(u));
-  if (i >= 0) return { action: 'lesson', ...lesson(i), stage: stage(s, i), skill: lessons[i][1] };
-  if (s.draft.length) return { action: 'resume_exam', answered: s.draft.length };
-  const [next] = reviewQueue(s, now);
-  if (next?.ready) return { action: 'review', ...next };
-  if (!s.exams.length || !exam(s.exams.at(-1)).passed) return { action: 'exam' };
-  return { action: 'published_lessons_complete', nextReview: next };
+function nextLesson(s,args,now) {
+  const y=AcademyYear.read(s), r=AcademyYear.report(s,y,now), n=AcademyYear.next(s,y);
+  const context={current:r.current,teacher:r.teacher,product:r.project.currentProduct};
+  if(n.action==='diagnostic')return {...context,action:'diagnostic',answered:s.diag.length};
+  if(s.draft.length)return {...context,action:'resume_exam',answered:s.draft.length};
+  const [review]=[...reviewQueue(s,now),...AcademyYear.reviews(y,now)].sort((a,b)=>a.dueAt.localeCompare(b.dueAt));
+  if(review?.ready&&n.action!=='lesson')return {...context,action:'review',...review};
+  if(n.action==='lesson')return {...context,action:'lesson',...lesson(n.index),stage:stage(s,n.index),skill:lessons[n.index][1],theoryPart:s.units[n.index].part+1};
+  if(n.action==='foundation'||count(s)===12&&!AcademyYear.basePass(s)&&!s.year)return {...context,action:'exam'};
+  return {...context,action:n.action,week:n.i+1,title:r.current.title,skill:r.current.skill,
+    ...(n.stage?{stage:n.stage}:{}),...(n.action==='module_exam'?{answered:y.papers[n.m].draft.length}:{})};
+}
+function examHistory(s,args){
+  const y=AcademyYear.read(s);
+  const all=[...s.exams.map(x=>({t:x.t,value:exam(x)})),...y.papers.flatMap((p,m)=>p.history.map(h=>({
+    t:h.t,value:{module:m+1,title:AcademyYear.modules[m],correct:h.points,total:4,passed:h.points===4,submittedAt:date(h.t)}
+  })))].sort((a,b)=>a.t-b.t);
+  return recent(all,args,x=>x.value);
+}
+function mistakeHistory(s,args){
+  const y=AcademyYear.read(s);
+  const all=[...s.errors.map(x=>({t:x.t,value:mistake(x)})),...y.errors.map(e=>({t:e.t,value:{
+    week:e.i+1,title:AcademyYear.weeks[e.i].title,stage:e.key,occurredAt:date(e.t)
+  }}))].sort((a,b)=>a.t-b.t);
+  return recent(all,args,x=>x.value);
 }
 
 const page = {
-  offset: { type: 'integer', minimum: 0, maximum: 500, default: 0 },
+  offset: { type: 'integer', minimum: 0, maximum: 40000, default: 0 },
   limit: { type: 'integer', minimum: 1, maximum: 25, default: 10 }
 };
 const byLesson = { lesson_index: { type: 'integer', minimum: 0, maximum: lessons.length - 1 } };
 const catalog = new Map([
-  ['get_progress', ['Общий прогресс, диагностика, учебная нагрузка и число повторений на сегодня.', {}, progress]],
-  ['get_lesson_results', ['Результаты всех уроков или одного урока по индексу от 0 до 11.', byLesson, lessonResults]],
-  ['get_exam_results', ['Баллы завершённых попыток контрольного экзамена по блокам, от новых к старым.', page,
-    (s, args) => recent(s.exams, args, exam)]],
+  ['get_progress', ['Прогресс, диагностика, модуль, учебная нагрузка, проект MILLER, контрольные точки и контекст занятий.', {}, progress]],
+  ['get_lesson_results', ['Без аргументов — базовые уроки и 48 практикумов с результатами проекта. lesson_index выбирает один базовый урок 0–11.', byLesson, lessonResults]],
+  ['get_exam_results', ['Попытки базового экзамена и экзаменов 12 модулей, от новых к старым.', page,
+    examHistory]],
   ['get_mistakes', ['История ошибок по урокам и этапам, от новых к старым.', page,
-    (s, args) => recent(s.errors, args, mistake)]],
-  ['get_skill_map', ['Карта компетенций в симуляторе и самостоятельность выполнения.', {}, skillMap]],
+    mistakeHistory]],
+  ['get_skill_map', ['Компетенции, зависимости недель и цели проекта. Статусы практики отмечает ученик.', {}, skillMap]],
   ['get_review_queue', ['Темы для повторения по сроку, включая будущие. Поле ready отмечает наступившие сроки.', {},
-    (s, args, now) => ({ reviews: reviewQueue(s, now) })]],
+    (s, args, now) => ({ reviews:[...reviewQueue(s,now),...AcademyYear.reviews(AcademyYear.read(s),now)].sort((a,b)=>a.dueAt.localeCompare(b.dueAt)) })]],
   ['get_next_lesson', ['Следующий доступный урок или шаг по актуальным результатам.', {}, nextLesson]]
 ]);
 

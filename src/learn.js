@@ -43,7 +43,7 @@ function lessonPage(){
  if(stage===4)body=`<section class="panel"><div class="eyebrow">${icon('check')} Урок зачтён · ${mode(u)}</div><h2>${fmt(l.term)} · ${fmt(l.translation)}</h2><p>${fmt(l.definition)}</p>
  <div class="callout"><b>Разбор проверки</b><p>${fmt(l.quiz.why)}</p>${u.extra?'<p>'+fmt(l.extra.why)+'</p>':''}</div>
  <p>Повторение — ${new Date(u.due).toLocaleString('ru-RU',{dateStyle:'long',timeStyle:'short'})}.</p>
- <div class="row">${i<11?call('lesson:'+(i+1),'Следующий урок'):call('go:exam','К экзамену')}${button('go:map','Карта навыков')}</div></section>`;
+ <div class="row">${i%3===2?call('study:'+Math.floor(i/3),'Практикум недели'):''}${i<11?button('lesson:'+(i+1),'Следующий урок',i%3===2?'secondary':'primary'):button('go:exam','К экзамену')}${button('go:map','Карта навыков')}</div></section>`;
  return `<div class="narrow"><div class="eyebrow">Неделя ${Math.floor(i/3)+1} · Урок ${pad(i+1)}</div><h1>${esc(l.title)}</h1>
  <div class="steps">${sectionNames.map((name,j)=>button('step:'+j,`<span>${j+1}</span>${name}`,j===stage?'on':'',j>advanced)).join('')}</div>${body}</div>`;
 }
@@ -80,7 +80,7 @@ function examPage(){
  <section class="panel"><div class="eyebrow">Недели 1–4</div><h2>Контрольный экзамен</h2>
  <p>12 заданий без подсказок. Зачёт от 10 верных ответов и минимум 2 из 3 в каждом модуле. Ответы фиксируются сразу. Разбор откроется после сдачи.</p>
  <div class="row">${ready?call('go:test',state.draft.length?'Продолжить экзамен':hist.length?'Пересдать':'Начать экзамен'):button('resume',icon('lock',17)+' Зачтено '+count(state)+' из 12 · К обучению')}${hist.length?button('go:result','Последний результат'):''}</div></section>
- <section class="panel"><div class="eyebrow">Запланировано · Неделя 12</div><h2>BMSTU Readiness Exam</h2><p>Внутренняя проверка на изолированном стенде. Она не заменяет аттестацию университета. Квартальные экзамены и итоговая защита войдут в следующие релизы.</p></section></div>`;
+ ${YearView.exams()}</div>`;
 }
 function testPage(diag){
  const bank=diag?DIAG:EXAM,a=diag?state.diag:state.draft;
@@ -114,12 +114,15 @@ function results(diag){
  return `<div class="narrow"><h1>${diag?'Итоги диагностики':passed(a)?'Экзамен зачтён':'Нужна доработка'}</h1>
  <section class="panel"><div class="eyebrow">Верных ответов · ${score} из ${qs.length}</div>
  <p>${weak.length?'Обратите внимание на темы — '+weak.map(q=>esc(LESSONS[q.lesson].title)).join(', ')+'.':'Все ответы верны. Закрепите навыки практикой.'}</p>
- <div class="row">${diag?call('resume','К обучению'):call(weak.length?'go:review':'go:progress',weak.length?'Повторить темы':'Мой прогресс')}${button('go:exam','Экзамены')}</div>
+ <div class="row">${!diag&&passed(a)?YearView.mainButton():''}${diag?call('resume','К обучению'):call(weak.length?'go:review':'go:progress',weak.length?'Повторить темы':'Мой прогресс')}${button('go:exam','Экзамены')}</div>
  <h2 class="actions">Разбор ответов</h2>${qs.map((q,i)=>`<details><summary>${a[i]===q.correct?'✓':'×'} · ${fmt(q.q)}</summary><p>Ваш выбор — ${fmt(q.options[a[i]]??'Пока не знаю')}</p><b class="teal">${fmt(q.options[q.correct])}</b><p>${fmt(q.why)}</p></details>`).join('')}</section></div>`;
 }
 function reviewPage(){
+ if(!reviewNote){
+  const annual=YearView.review();if(annual)return annual;
+ }
  const i=pending()[0],q=LESSONS[i]?.review;
- const items=state.units.map((u,k)=>[u.due,k]).filter(([d])=>d).sort(([x],[y])=>x-y);
- return `<div class="narrow"><h1>Повторение</h1><section class="panel">${reviewNote?`<h2>${reviewNote.ok?'Верно':'Вернёмся к теме через день'}</h2><p>${fmt(reviewNote.q.why)}</p>${call('go:review','Дальше')}`:q?`<div class="eyebrow">Осталось · ${pending().length}</div><h2 class="question">${fmt(q.q)}</h2>${choices(q,'repeat')}`:`<h2>На сегодня заданий нет</h2><p>Первое повторение будет через сутки после зачёта урока. При верных ответах интервал растёт до 3, 7, 14, 30 и 60 дней.</p>
- ${items.length?'<p>Следующая тема — '+esc(LESSONS[items[0][1]].title)+' · '+new Date(items[0][0]).toLocaleString('ru-RU')+'</p>':''}${call('resume','К обучению')}`}</section></div>`;
+
+ return `<div class="narrow"><h1>Повторение</h1><section class="panel">${reviewNote?`<h2>${reviewNote.ok?'Верно':'Вернёмся к теме через день'}</h2><p>${fmt(reviewNote.q.why)}</p>${call('go:review','Дальше')}`:q?`<div class="eyebrow">Осталось · ${YearView.allDue().filter(x=>x.t<=Date.now()).length}</div><h2 class="question">${fmt(q.q)}</h2>${choices(q,'repeat')}`:`<h2>На сегодня заданий нет</h2><p>Первое повторение будет через сутки после зачёта урока. При верных ответах интервал растёт до 3, 7, 14, 30 и 60 дней.</p>
+ ${call('resume','К обучению')}`}</section>${YearView.agenda()}</div>`;
 }

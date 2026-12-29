@@ -120,7 +120,7 @@ async function boot(storage=new Map()) {
     static createObjectURL(data){download=data;return 'blob:local-fixture';}
     static revokeObjectURL(){}
   }
-  const context=vm.createContext({ document, window, localStorage, URL:FileURL, TextEncoder, Blob,
+  const context=vm.createContext({ document, window, localStorage, URL:FileURL, TextEncoder, crypto, Blob,
     setTimeout:fn=>fn(), clearTimeout(){}, fetch(){throw Error('No network allowed');} },
     { codeGeneration:{ strings:false, wasm:false } });
   await compiled.runInContext(context,{timeout:3000});
@@ -368,4 +368,107 @@ test('release: local export, rejected corrupt backup, cancellation and explicit 
   dialog.querySelector('[data-record="apply"]').onclick();
   assert.deepEqual(to.saved(),from.saved());
   assert.deepEqual((await boot(to.storage)).saved(),from.saved());
+});
+
+const Y=require('../src/year.js');
+const entire=[1,2,3,4].flatMap(q=>require('../src/quarter'+q+'.js'));
+function readyForYear(){
+  const s=blank();s.diag=[0,1,2,3,1,2];
+  for(const u of s.units)Object.assign(u,{step:4,lab:true,task:true,quiz:true,due:9000000000000,attempts:[1,1,0]});
+  s.exams=[{t:1,a:[3,1,0,2,0,2,0,3,3,0,2,3]}];
+  return validate(s);
+}
+const oldStorage=s=>new Map([['cyber-academy:v1',JSON.stringify(s)]]);
+async function fill(app,id,fields){
+  assert.ok(app.view().includes('id="'+id+'"'),id+' not visible');
+  const f=new Element();f.id=id;
+  for(const [name,v] of Object.entries(fields))f.elements[name]={value:String(v),checked:!!v};
+  await app.document.fire('submit',f);
+}
+test('2.0 · every annual lesson has three practices, scored cases and a distinct review',()=>{
+  assert.equal(entire.length,48);
+  const questions=new Set();
+  for(const [i,c] of entire.entries()){
+    assert.equal(c.id,Y.weeks[i].id);
+    assert.ok(c.lecture.join('').length>580,c.id);
+    assert.equal(c.practice.length,3);assert.equal(c.term.length,3);
+    assert.equal(c.questions.length,3);
+    assert.equal(c.controls.length,2);
+    assert.equal(c.task.length,3);assert.ok(Number.isFinite(Number(c.task[1])));
+    for(const a of c.controls){assert.equal(a.length,7);assert.equal(new Set(a.slice(1,4)).size,3)}
+    for(const v of c.questions){questions.add(v[0]);assert.equal(v.length,5);assert.equal(new Set(v.slice(1,4)).size,3)}
+  }
+  assert.equal(questions.size,144);
+});
+test('2.0 · release handlers complete 48 weeks and 12 exams with resume, quarterly gates and exercises',async()=>{
+ let app=await boot(oldStorage(readyForYear()));
+ for(let i=0;i<48;i++){
+   const c=entire[i];
+   await app.click('study:'+i);
+   assert.ok(!/undefined|NaN|\[object Object\]/.test(app.view()),c.id);
+   checkText(app.view(),...c.lecture,...c.practice);
+   await app.click('phase:1');
+   const pick0=Y.choice(i,4),pick1=Y.choice(i,5);
+   if(i===0){await fill(app,'yr-lab',{pick0:(pick0+1)%3,pick1});checkText(app.view(),'Разбор опыта')}
+   await fill(app,'yr-lab',{pick0,pick1});
+   checkText(app.view(),'Опыт выполнен',c.controls[0][4],c.controls[1][4]);
+   await app.click('phase:2');
+   if(i===0){await fill(app,'yr-task',{result:999});checkText(app.view(),'Разбор попытки')}
+   await fill(app,'yr-task',{result:c.task[1].replace('.',',')});
+   checkText(app.view(),'Задача решена');
+   await app.click('phase:3');
+   if(i===0){await app.click('checkweek:'+((Y.choice(i,1)+1)%3));checkText(app.view(),'Попробуйте снова')}
+   await app.click('checkweek:'+Y.choice(i,1));checkText(app.view(),'Практикум зачтён');
+   await app.click('proof:1');
+   if(i%4===3){
+    const m=i>>2;
+    await app.click('paper:'+m);await app.click('take:'+m);
+    for(let j=0;j<4;j++){
+      assert.ok(!app.view().includes(entire[m*4+j].questions[1][4]));
+      await app.click('paperpick:'+Y.choice(m*4+j,2));
+      if(j===1){
+       app=await boot(app.storage);await app.click('paper:'+m);checkText(app.view(),'Продолжить экзамен');await app.click('take:'+m);
+      }
+    }
+    checkText(app.view(),'Экзамен зачтён');
+   }
+   if(i%12===11){
+    const q=Math.floor(i/12);
+    await app.click('defence:'+q);
+    await fill(app,'yr-release',{level:1,quality:9,latency:780,ok0:true,ok1:false,ok2:true,accept:true});
+    checkText(app.view(),Y.releases[q],'780 мс');
+   }
+   assert.equal(Y.report(app.saved()).weeksCompleted,i+1);
+   await app.click('go:home');
+ }
+ const y=Y.read(app.saved());
+ assert.equal(y.log.length,4);assert.equal(y.errors.length,3);
+ assert.equal(Y.next(app.saved()).action,'demonstration');
+ await app.click('go:project');await app.click('defence:3');
+ for(let j=0;j<10;j++)await app.click('achieve:'+j);
+ await fill(app,'yr-release',{level:2,quality:10,latency:750,ok0:true,ok1:true,ok2:true,accept:true});
+ assert.equal(Y.read(app.saved()).milestones[3].level,2);
+ await app.click('go:progress');await app.click('export');
+ const data=JSON.parse(await app.download().text());assert.deepEqual(data,app.saved());
+ const renewed=await boot(oldStorage(data));assert.equal(Y.report(renewed.saved()).modulesPassed,12);
+});
+test('2.0 · isolated teacher handoff, hardware inputs, app restore and portable JSON',async()=>{
+ const s=readyForYear();s.units[2].input='DO_NOT_SHARE';
+ const app=await boot(oldStorage(s));await app.click('go:mentor');
+ await fill(app,'yr-session',{week:0,channel:1,focus:3});await app.click('portable');
+ const raw=await app.download().text(),doc=JSON.parse(raw);
+ assert.equal(doc.teacher.lastSessions[0].channel,'text');assert.equal(doc.weeksCompleted,0);
+ assert.ok(!/DO_NOT_SHARE|sessionToken|"input"|"events"|"units"|"draft"/.test(raw));
+ await app.click('go:project');await app.click('machine:1');
+ await fill(app,'yr-bench',{v0:4000,v1:4500,v2:100,v3:120,v4:9,v5:7});checkText(app.view(),'500 МиБ');
+ const other=await boot(app.storage);assert.equal(Y.read(other.saved()).bench.values[1],4500);
+ await other.click('go:labs');await other.click('filterlab:2');checkText(other.view(),'Активации и Abliteration');
+});
+test('2.0 · annual queue schedules a missed review for tomorrow and prevents instant retry',async()=>{
+ const s=readyForYear();for(const [k,v] of [['lab',[Y.choice(0,4),Y.choice(0,5),1]],['task',1],['quiz',Y.choice(0,1)]])Y.act(s,k,0,v,1000);
+ const app=await boot(oldStorage(s));await app.click('go:review');
+ checkText(app.view(),entire[0].questions[2][0]);
+ await app.click('reviewyr:'+((Y.choice(0,3)+1)%3));checkText(app.view(),'Ещё раз через сутки');
+ await app.click('againyr');checkText(app.view(),'На сегодня заданий нет');
+ assert.equal(Y.read(app.saved()).errors.at(-1).key,'review');
 });

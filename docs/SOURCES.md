@@ -1,5 +1,29 @@
 # Реестр источников и инструментов
 
+## Источники для программы 2027 · 28.12.2026
+
+Сопоставляйте примеры с версией своего инструмента и лицензией модели. Ни одна внешняя служба не нужна для первого занятия. В учебных упражнениях используются оригинальные сценарии и условные числа.
+
+| Недели | Где проверить механизм | На что обратить внимание |
+| --- | --- | --- |
+| 01–08 | [Архитектура Docker](https://docs.docker.com/get-started/docker-overview/) · [Compose](https://docs.docker.com/reference/compose-file/services/) · [Git bundle](https://git-scm.com/docs/git-bundle) · [Python](https://docs.python.org/3/tutorial/) | Изоляция процесса, границы снимка репозитория и проверка входных данных |
+| 09–12 | [Токенизация](https://huggingface.co/docs/transformers/en/tokenizer_summary) · [Ollama](https://docs.ollama.com/api/chat) · [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) · [Open WebUI](https://docs.openwebui.com/getting-started/quick-start/) | Где движок принимает сообщения и кто хранит историю |
+| 13–16 | [Политики PostgreSQL](https://www.postgresql.org/docs/current/ddl-rowsecurity.html) · [pgvector](https://github.com/pgvector/pgvector) · [Lewis и соавторы о RAG](https://arxiv.org/abs/2005.11401) | Разрешения, точный поиск, приближённый индекс и связь ответа с документом |
+| 17–24 | [Спецификация MCP](https://modelcontextprotocol.io/specification/latest) · [OWASP для генеративного AI](https://genai.owasp.org/llm-top-10/) · [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) | Пределы доверия к входу, управлению инструментами и внешнему контенту |
+| 25–28 | [Линейный слой](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html) · [Vaswani и соавторы об attention](https://arxiv.org/abs/1706.03762) | Размерности, маска внимания и остаточные связи. В практикуме используется упрощённая модель декодера |
+| 29–32 | [Формат GGUF](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) · [KV-кэш](https://huggingface.co/docs/transformers/en/kv_cache) · [LoRA](https://arxiv.org/abs/2106.09685) · [QLoRA](https://arxiv.org/abs/2305.14314) | Какие данные хранятся, что меняется при обучении, как учитывать память |
+| 33–36 | [RLHF](https://arxiv.org/abs/2203.02155) · [DPO](https://arxiv.org/abs/2305.18290) · [Исследование отказов моделей](https://arxiv.org/abs/2406.11717) · [NIST AI RMF](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) | Область применимости результатов, ошибки отказов, устойчивость и качество. Наблюдения об отдельных моделях нельзя переносить на все сети |
+| 37–40 | [Whisper](https://github.com/openai/whisper) · [Playwright](https://playwright.dev/python/docs/locators) | Поддержка языка, цена ошибки распознавания и проверяемая область действия |
+| 41–48 | [LiteLLM](https://docs.litellm.ai/docs/routing) · [Резервирование SQLite](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.backup) · [Резервирование PostgreSQL](https://www.postgresql.org/docs/current/backup.html) | Зависимости резервных путей, согласованный снимок, восстановление |
+
+## Связь с преподавателем
+
+- [Механизм подключения ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt) и [справка о пользовательских MCP](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) помогают проверить доступность функции. Права и название разделов могут зависеть от аккаунта.
+- [Возможности голосового режима](https://help.openai.com/en/articles/20001274-chatgpt-voice) зависят от доступных подключений. При отсутствии инструмента запросите данные текстом в том же разговоре.
+- [Supabase Edge Functions](https://supabase.com/docs/guides/functions/quickstart-dashboard), [проверка полномочий](https://supabase.com/docs/guides/functions/auth) и [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) описывают границы сервера и личных записей.
+
+## Дополнительный реестр базовой подготовки
+
 **Редакция от 22.12.2026.** Назначение реестра — дать ученику путь к первоисточнику, а разработчику обоснование выбора инструментов. Материалы на внешних сайтах могут меняться и требовать регистрации. Страницы с учебными заданиями, стенды и платные услуги в академию не встроены. Анализ выполнялся по доступной документации, описаниям упражнений, текстам лицензий и журналам релизов. Реальные сервисы не подключались.
 
 ## Программа и профиль

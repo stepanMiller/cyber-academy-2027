@@ -1,12 +1,12 @@
 let page='home',article=0,displayName=DEFAULT_NAME;
 try{displayName=localStorage.getItem(DB+':display')?.slice(0,28)??DEFAULT_NAME}catch{}
-const screens={guide:()=>guidePage(article),home:homePage,track:roadmapPage,map:mapPage,dict:dictPage,progress:progressPage,profile:profilePage,lesson:lessonPage,review:reviewPage,exam:examPage,diag:()=>testPage(true),test:()=>testPage(false),result:()=>results(false),net:()=>freeLab('Сетевой симулятор'),linux:()=>freeLab('Linux Lab')};
+const screens={study:YearView.weekView,project:YearView.project,labs:YearView.labs,mentor:YearView.mentor,defence:YearView.defence,paper:YearView.paper,taking:YearView.paper,guide:()=>guidePage(article),home:homePage,track:roadmapPage,map:mapPage,dict:dictPage,progress:progressPage,profile:profilePage,lesson:lessonPage,review:reviewPage,exam:examPage,diag:()=>testPage(true),test:()=>testPage(false),result:()=>results(false),net:()=>freeLab('Сетевой симулятор'),linux:()=>freeLab('Linux Lab')};
 function freeLab(title){return `<h1>${title}</h1><p class="muted">Свободная практика · Синтетический стенд. Зачёт доступен внутри урока.</p><div id="lab"></div>`}
 function go(dest){
  if(!Object.hasOwn(screens,dest))return;
  if(dest==='test'&&count(state)<12||dest==='result'&&!state.exams.length)dest='exam';
  if(dest==='review')reviewNote=null;
- page=dest;render();
+ YearView.enter(dest);page=dest;render();
 }
 function render(){
  document.body.classList.remove('open');$('#modal').close();
@@ -19,7 +19,10 @@ function render(){
 }
 function resume(){
  if(state.diag.length!==6)go('diag');
- else if(count(state)===12)go('exam');
+ else if(count(state)===12){
+  const [cmd]=YearView.action(),[key,v]=cmd.split(':');
+  if(key==='go')go(v);else YearView.handle(key,v);
+ }
  else openLesson(count(state));
 }
 document.addEventListener('click',async e=>{
@@ -27,6 +30,7 @@ document.addEventListener('click',async e=>{
  if(!b||b.disabled)return;
  const [cmd,value]=b.dataset.do.split(':'),n=Number(value),u=state.units[state.index];
  switch(cmd){
+ default:YearView.handle(cmd,value);break;
  case 'go':go(value);if(value==='dict')$('#rec-search')?.focus();break;
  case 'guide':article=n;go('guide');break;
  case 'week':week(n);break;

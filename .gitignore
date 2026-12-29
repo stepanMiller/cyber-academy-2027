@@ -11,3 +11,9 @@ dist/
 private/
 *.log
 .DS_Store
+
+__pycache__/
+*.pyc
+academy-learning-*.json
+*.gguf
+*.safetensors

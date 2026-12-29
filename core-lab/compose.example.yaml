@@ -1,0 +1,16 @@
+# Only a preloaded local image. A missing image stops the exercise.
+services:
+  example:
+    image: python:3.12-slim
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    user: "65534:65534"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 32
+    cpus: 0.5
+    volumes:
+      - ./experiments.py:/opt/demo/experiments.py:ro
+    command: ["python", "-I", "-B", "/opt/demo/experiments.py"]
